@@ -41,32 +41,27 @@ const Calendar = (() => {
         const requests = DataManager.getLeaveRequests().filter(r => r.status === 'approved' || r.status === 'pending');
         const teachers = DataManager.getTeachers();
 
-        // Build dateMap: date -> [{teacher, type, req}]
+        const holidaySet = DataManager.parseHolidaySet();
         const dateMap = {};
         requests.forEach(req => {
             const teacher = teachers.find(t => t.id === req.teacherId);
             if (!teacher) return;
             
-            const start = new Date(req.startDate);
-            const end = new Date(req.endDate);
+            const start = DataManager.parseLocalDate(req.startDate);
+            const end = DataManager.parseLocalDate(req.endDate);
             
-            if (isNaN(start.getTime()) || isNaN(end.getTime())) return;
+            if (!start || !end) return;
             
+            const nType = DataManager.normalizeLeaveType(req.type) || 'personal';
             let curr = new Date(start);
             while (curr <= end) {
-                // Only process dates matching current calendar view
                 if (curr.getFullYear() === ceYear && (curr.getMonth() + 1) === currentMonth) {
                     const d = curr.getDate();
                     const dayOfWeek = curr.getDay();
-                    // Skip weekends
-                    if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+                    const ymd = DataManager.formatYMD(curr);
+                    if (dayOfWeek !== 0 && dayOfWeek !== 6 && !holidaySet.has(ymd)) {
                         if (!dateMap[d]) dateMap[d] = [];
-                        // Check if we already added this teacher for this day (prevent dupes if multiple overlapping)
-                        if (!dateMap[d].find(item => item.teacher.id === teacher.id)) {
-                            let nType = req.type;
-                            if (nType === 'ป่วย') nType = 'sick';
-                            else if (nType === 'กิจส่วนตัว') nType = 'personal';
-                            else if (nType === 'คลอดบุตร') nType = 'maternity';
+                        if (!dateMap[d].find(item => item.teacher.id === teacher.id && item.type === nType)) {
                             dateMap[d].push({ teacher, type: nType, req: req });
                         }
                     }
@@ -75,23 +70,19 @@ const Calendar = (() => {
             }
         });
 
-        // 2. Get Leave Records (Old System / Manual Table Entry)
+        // 2. Get Leave Records (Manual Table Entry / Approved records)
         const records = DataManager.getLeaveRecords().filter(r =>
-            r.month === currentMonth && r.year === currentYear
+            Number(r.month) === currentMonth && DataManager.toBEYear(r.year) === currentYear
         );
 
         records.forEach(r => {
             const teacher = teachers.find(t => t.id === r.teacherId);
             if (!teacher) return;
-            const dates = extractDates(r.notes, daysInMonth);
+            const nType = DataManager.normalizeLeaveType(r.type) || 'personal';
+            const dates = extractDates(r.notes, daysInMonth, ceYear, currentMonth, holidaySet);
             dates.forEach(d => {
                 if (!dateMap[d]) dateMap[d] = [];
-                // Check if already added by LeaveRequests (prioritize LeaveRequests)
-                if (!dateMap[d].find(item => item.teacher.id === teacher.id)) {
-                    let nType = r.type;
-                    if (nType === 'ป่วย') nType = 'sick';
-                    else if (nType === 'กิจส่วนตัว') nType = 'personal';
-                    else if (nType === 'คลอดบุตร') nType = 'maternity';
+                if (!dateMap[d].find(item => item.teacher.id === teacher.id && item.type === nType)) {
                     dateMap[d].push({ teacher, type: nType, record: r });
                 }
             });
@@ -192,17 +183,31 @@ const Calendar = (() => {
         detail.innerHTML = html;
     }
 
-    function extractDates(notes, maxDay) {
+    function extractDates(notes, maxDay, ceYear, month, holidaySet) {
         if (!notes) return [];
         const dates = [];
-        // Match: 10, 1-2, 10-12. Use safe negative lookbehind simulation: /(?:^|[^\d])(\d{1,2})\s*(?:-\s*(\d{1,2}))?(?=[^\d]|$)/g
+        // ตัดส่วนที่ไม่ใช่วันที่ออกก่อน เช่น ครั้งที่ 2, 0.5 วัน, เวลา 08.30-12.00, ป.1-3
+        const cleaned = String(notes)
+            .replace(/ครั้งที่\s*\d+/g, ' ')
+            .replace(/ป\.\s*\d+(?:\s*-\s*\d+)?/g, ' ')
+            .replace(/ม\.\s*\d+(?:\s*-\s*\d+)?/g, ' ')
+            .replace(/\d+\s*\.\s*\d+/g, ' ')
+            .replace(/\d{1,2}:\d{2}(?:\s*-\s*\d{1,2}:\d{2})?/g, ' ')
+            .replace(/รวม\s*\d+\s*วัน/g, ' ');
+
         const regex = /(?:^|[^\d])(\d{1,2})\s*(?:-\s*(\d{1,2}))?(?=[^\d]|$)/g;
         let match;
-        while ((match = regex.exec(notes)) !== null) {
-            const start = parseInt(match[1]);
-            const end = match[2] ? parseInt(match[2]) : start;
+        while ((match = regex.exec(cleaned)) !== null) {
+            const start = parseInt(match[1], 10);
+            const end = match[2] ? parseInt(match[2], 10) : start;
             if (start >= 1 && start <= maxDay && end >= start && end <= maxDay) {
                 for (let d = start; d <= end; d++) {
+                    if (ceYear && month) {
+                        const dt = new Date(ceYear, month - 1, d);
+                        const dow = dt.getDay();
+                        if (dow === 0 || dow === 6) continue;
+                        if (holidaySet && holidaySet.has(DataManager.formatYMD(dt))) continue;
+                    }
                     if (!dates.includes(d)) dates.push(d);
                 }
             }

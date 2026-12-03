@@ -305,11 +305,19 @@ const LateArrival = (() => {
         const tableContainer = document.getElementById('la-table-container');
         if (!tableContainer) return;
 
+        const toSortableYMD = (dStr) => {
+            const p = String(dStr || '').split('/');
+            if (p.length !== 3) return '';
+            let y = parseInt(p[2], 10);
+            if (y < 2500) y += 543;
+            return `${String(y).padStart(4, '0')}${p[1].padStart(2, '0')}${p[0].padStart(2, '0')}`;
+        };
+
         const lateArrivals = DataManager.getLateArrivals().sort((a, b) => {
-            const aDate = a.date.split('/').reverse().join('');
-            const bDate = b.date.split('/').reverse().join('');
+            const aDate = toSortableYMD(a.date);
+            const bDate = toSortableYMD(b.date);
             if (aDate !== bDate) return bDate.localeCompare(aDate);
-            return b.time.localeCompare(a.time);
+            return String(b.time || '').localeCompare(String(a.time || ''));
         });
         const teachers = DataManager.getTeachers();
 
@@ -391,7 +399,7 @@ const LateArrival = (() => {
             date: finalDate,
             time: time,
             reason: '',
-            recordedBy: 'late_admin',
+            recordedBy: DataManager.isAdmin() ? 'admin' : 'late_admin',
             timestamp: new Date().toISOString()
         });
 
@@ -405,11 +413,11 @@ const LateArrival = (() => {
             if (window.App) App.showToast('ไม่มีสิทธิ์ลบข้อมูล', 'warning');
             return;
         }
-        if (confirm('ต้องการลบข้อมูลมาสายนี้ใช่หรือไม่?')) {
+        App.confirm('ต้องการลบข้อมูลมาสายนี้ใช่หรือไม่?', () => {
             DataManager.deleteLateArrival(id);
             if (window.App) App.showToast('ลบข้อมูลเรียบร้อย', 'info');
             renderTable();
-        }
+        });
     }
 
     // สมการเดิมของระบบมาสาย: พิมพ์คนที่มาสายทุกคน เรียงตามสมการเดิมทุกอย่าง (ไม่ผ่านตัวกรอง)
@@ -418,23 +426,26 @@ const LateArrival = (() => {
         const lateArrivals = DataManager.getLateArrivals();
         const recordsByTeacher = {};
 
+        const toSortableYMD = (dStr) => {
+            const p = String(dStr || '').split('/');
+            if (p.length !== 3) return '';
+            let y = parseInt(p[2], 10);
+            if (y < 2500) y += 543;
+            return `${String(y).padStart(4, '0')}${p[1].padStart(2, '0')}${p[0].padStart(2, '0')}`;
+        };
+
         lateArrivals.forEach(r => {
-            const parts = r.date.split('/');
+            const parts = String(r.date || '').split('/');
             if (parts.length === 3) {
                 const m = parseInt(parts[1], 10);
                 let y = parseInt(parts[2], 10);
-                if (y < 2500) y += 543; // รองรับปี ค.ศ. แปลงเป็น พ.ศ.
+                if (y < 2500) y += 543;
                 if (months.some(pm => pm.month === m && pm.year === y)) {
                     if (!recordsByTeacher[r.teacherId]) {
                         recordsByTeacher[r.teacherId] = [];
                     }
                     recordsByTeacher[r.teacherId].push(r);
                 }
-            } else {
-                if (!recordsByTeacher[r.teacherId]) {
-                    recordsByTeacher[r.teacherId] = [];
-                }
-                recordsByTeacher[r.teacherId].push(r);
             }
         });
 
@@ -445,17 +456,17 @@ const LateArrival = (() => {
         teachers.forEach(t => {
             if (recordsByTeacher[t.id]) {
                 const records = recordsByTeacher[t.id].sort((a, b) => {
-                    const aDate = a.date.split('/').reverse().join('');
-                    const bDate = b.date.split('/').reverse().join('');
+                    const aDate = toSortableYMD(a.date);
+                    const bDate = toSortableYMD(b.date);
                     if (aDate !== bDate) return aDate.localeCompare(bDate);
-                    return b.time.localeCompare(a.time);
+                    return String(a.time || '').localeCompare(String(b.time || ''));
                 });
                 if (records.length > maxLate) maxLate = records.length;
                 result.push({ teacher: t, records: records });
             }
         });
 
-        maxLate = Math.max(1, Math.min(10, maxLate));
+        maxLate = Math.max(1, maxLate);
 
         return { data: result, maxLate };
     }

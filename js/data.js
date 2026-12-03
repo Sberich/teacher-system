@@ -16,13 +16,71 @@ const DataManager = (() => {
     // Session token is kept in sessionStorage only (never persisted to localStorage,
     // never sent anywhere except back to this same Apps Script backend).
     const SESSION_TOKEN_KEY = 'tla_session_token';
+    const PERSISTED_SESSION_KEY = 'tla_persisted_session';
+    const PERSISTED_SESSION_TTL_MS = 6 * 60 * 60 * 1000;
+    let pendingPinPatch = {};
 
     const defaultSettings = {
-        startMonth: 4,
-        endMonth: 9,
+        startMonth: 10,
+        endMonth: 3,
         fiscalYear: 2569,
         adminPin: '1234'
     };
+
+    function toBEYear(y) {
+        const n = Number(y);
+        if (!n || isNaN(n)) return 0;
+        return n < 2500 ? n + 543 : n;
+    }
+
+    function normalizeLeaveType(type) {
+        const t = String(type || '').trim().toLowerCase();
+        if (t === 'sick' || t === 'ป่วย' || t === 'ลาป่วย') return 'sick';
+        if (t === 'personal' || t === 'กิจส่วนตัว' || t === 'ลากิจ' || t === 'ลากิจส่วนตัว') return 'personal';
+        if (t === 'maternity' || t === 'คลอดบุตร' || t === 'ลาคลอดบุตร') return 'maternity';
+        return t;
+    }
+
+    function parseLocalDate(val) {
+        if (!val) return null;
+        if (val instanceof Date) {
+            return isNaN(val.getTime()) ? null : new Date(val.getFullYear(), val.getMonth(), val.getDate());
+        }
+        const str = String(val).trim();
+        const ymd = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (ymd) {
+            return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+        }
+        const dmy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (dmy) {
+            let yr = Number(dmy[3]);
+            if (yr >= 2500) yr -= 543;
+            return new Date(yr, Number(dmy[2]) - 1, Number(dmy[1]));
+        }
+        const d = new Date(str);
+        return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+
+    function formatYMD(date) {
+        if (!date || isNaN(date.getTime())) return '';
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    function parseHolidaySet(holidaysStr) {
+        const set = new Set();
+        const raw = holidaysStr !== undefined ? holidaysStr : (getSettings().holidays || '');
+        if (!raw) return set;
+        String(raw).split(/[\n,;]+/).forEach(token => {
+            const s = token.trim();
+            if (!s) return;
+            const d = parseLocalDate(s);
+            if (d) set.add(formatYMD(d));
+        });
+        return set;
+    }
 
     // --- Utility ---
     function generateId() {
@@ -63,15 +121,15 @@ const DataManager = (() => {
         const url = getCloudUrl();
         if (!url) return false; // No URL set, work offline
 
+        let timeoutId = null;
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000); // 12 วินาที Timeout
+            timeoutId = setTimeout(() => controller.abort(), 20000);
 
-            const token = sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
+            const token = getSessionToken();
             const fetchUrl = url + '?t=' + Date.now() + (token ? '&token=' + encodeURIComponent(token) : '');
 
             const response = await fetch(fetchUrl, { signal: controller.signal });
-            clearTimeout(timeoutId);
 
             if (!response.ok) throw new Error('Network error');
             const data = await response.json();
@@ -105,6 +163,8 @@ const DataManager = (() => {
         } catch (error) {
             console.error('Cloud pull failed:', error);
             return false;
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
         }
     }
 
@@ -140,6 +200,9 @@ const DataManager = (() => {
         currentSettings.lastUpdatedTimestamp = new Date().toISOString();
         localStorage.setItem(KEYS.settings, JSON.stringify(currentSettings));
 
+        // Merge pending PIN changes from RAM only (never written to localStorage)
+        const settingsForCloud = { ...currentSettings, ...pendingPinPatch };
+
         const payload = {
             action: 'sync',
             token: token,
@@ -149,16 +212,17 @@ const DataManager = (() => {
                 remarks: load(KEYS.remarks, {}),
                 leaveRequests: load(KEYS.leaveRequests, []),
                 lateArrivals: load(KEYS.lateArrivals, []),
-                settings: currentSettings
+                settings: settingsForCloud
             }
         };
 
         // ⭐ FIX: ใช้ตัวแปรนี้เก็บผลจริง แทนการสมมติว่าสำเร็จเสมอ
         let success = false;
 
+        let timeoutId = null;
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000);
+            timeoutId = setTimeout(() => controller.abort(), 20000);
 
             const response = await fetch(url, {
                 method: 'POST',
@@ -168,13 +232,13 @@ const DataManager = (() => {
                 body: JSON.stringify(payload),
                 signal: controller.signal
             });
-            clearTimeout(timeoutId);
 
             if (!response.ok) throw new Error('Network error');
             const result = await response.json();
 
             if (result.status === 'success') {
                 success = true;
+                pendingPinPatch = {};
             } else {
                 console.error('Cloud push error:', result.message);
 
@@ -182,9 +246,7 @@ const DataManager = (() => {
                 const looksExpired = msg.indexOf('หมดอายุ') !== -1 || msg.toLowerCase().indexOf('unauthorized') !== -1;
 
                 if (looksExpired) {
-                    sessionStorage.removeItem('tla_is_admin');
-                    sessionStorage.removeItem('tla_is_late_admin');
-                    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+                    clearSessionStorageAll();
                     if (window.App && App.updateAuthUI) App.updateAuthUI();
                     if (window.App && App.showToast) App.showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่เพื่อซิงค์ข้อมูล', 'warning');
                 }
@@ -193,6 +255,7 @@ const DataManager = (() => {
             console.error('Cloud push failed:', error);
             success = false;
         } finally {
+            if (timeoutId) clearTimeout(timeoutId);
             isSyncing = false;
             if (window.App && App.hideSyncIndicator) App.hideSyncIndicator();
         }
@@ -218,57 +281,110 @@ const DataManager = (() => {
     // Force an immediate sync (for settings page button)
     async function forceSyncToCloud() {
         if (!getCloudUrl()) return false;
+        if (syncTimeout) {
+            clearTimeout(syncTimeout);
+            syncTimeout = null;
+        }
         if (window.App && App.showSyncIndicator) App.showSyncIndicator();
         // ⭐ FIX: คืนค่าผลจริงจาก pushToCloud() แทนการ return true ตายตัว
         const success = await pushToCloud();
         return success;
     }
 
-    // --- Auth (Session based) ---
+    // --- Auth (Session based + optional 6h PWA persistence) ---
+    function hydratePersistedSession() {
+        if (sessionStorage.getItem('tla_is_admin') === 'true' || sessionStorage.getItem('tla_is_late_admin') === 'true') {
+            return;
+        }
+        try {
+            const raw = localStorage.getItem(PERSISTED_SESSION_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || !parsed.role || !parsed.expiresAt || Date.now() >= parsed.expiresAt) {
+                localStorage.removeItem(PERSISTED_SESSION_KEY);
+                return;
+            }
+            if (parsed.token) sessionStorage.setItem(SESSION_TOKEN_KEY, parsed.token);
+            if (parsed.role === 'super_admin') {
+                sessionStorage.setItem('tla_is_admin', 'true');
+                sessionStorage.removeItem('tla_is_late_admin');
+            } else if (parsed.role === 'late_admin') {
+                sessionStorage.setItem('tla_is_late_admin', 'true');
+                sessionStorage.removeItem('tla_is_admin');
+            }
+        } catch (e) {
+            localStorage.removeItem(PERSISTED_SESSION_KEY);
+        }
+    }
+
+    function clearSessionStorageAll() {
+        sessionStorage.removeItem('tla_is_admin');
+        sessionStorage.removeItem('tla_is_late_admin');
+        sessionStorage.removeItem(SESSION_TOKEN_KEY);
+        localStorage.removeItem(PERSISTED_SESSION_KEY);
+    }
+
+    function saveSessionState(role, token, rememberMe) {
+        if (token) sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+        else sessionStorage.removeItem(SESSION_TOKEN_KEY);
+
+        if (role === 'super_admin') {
+            sessionStorage.setItem('tla_is_admin', 'true');
+            sessionStorage.removeItem('tla_is_late_admin');
+        } else if (role === 'late_admin') {
+            sessionStorage.setItem('tla_is_late_admin', 'true');
+            sessionStorage.removeItem('tla_is_admin');
+        }
+
+        if (rememberMe) {
+            localStorage.setItem(PERSISTED_SESSION_KEY, JSON.stringify({
+                role: role,
+                token: token || '',
+                expiresAt: Date.now() + PERSISTED_SESSION_TTL_MS
+            }));
+        } else {
+            localStorage.removeItem(PERSISTED_SESSION_KEY);
+        }
+    }
+
     function isAdmin() {
+        hydratePersistedSession();
         return sessionStorage.getItem('tla_is_admin') === 'true';
     }
 
     function isLateAdmin() {
+        hydratePersistedSession();
         return sessionStorage.getItem('tla_is_late_admin') === 'true';
     }
 
     function getSessionToken() {
+        hydratePersistedSession();
         return sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
     }
 
-    // login() is now async: when a Cloud URL is configured, the PIN is checked
-    // server-side and this device only ever receives a short-lived session token back —
-    // the real PIN is never stored in or echoed back to the browser.
-    async function login(pin) {
+    // Returns { ok: true, role } or { ok: false, reason, message }
+    async function login(pin, rememberMe = false) {
         const url = getCloudUrl();
 
-        // Offline fallback — only meaningful before a Cloud URL has ever been configured.
-        // Once connected to the cloud, pullFromCloud() overwrites local settings with the
-        // server's PIN-stripped copy, so this branch naturally stops being able to see a
-        // real custom PIN and instead falls back to the defaults below.
         if (!url) {
             const settings = getSettings();
             const correctPin = settings.adminPin ? String(settings.adminPin) : '1234';
             const latePin = settings.lateAdminPin ? String(settings.lateAdminPin) : '4321';
 
             if (String(pin) === correctPin) {
-                sessionStorage.setItem('tla_is_admin', 'true');
-                sessionStorage.removeItem('tla_is_late_admin');
-                sessionStorage.removeItem(SESSION_TOKEN_KEY);
-                return 'super_admin';
+                saveSessionState('super_admin', '', rememberMe);
+                return { ok: true, role: 'super_admin' };
             } else if (String(pin) === latePin) {
-                sessionStorage.setItem('tla_is_late_admin', 'true');
-                sessionStorage.removeItem('tla_is_admin');
-                sessionStorage.removeItem(SESSION_TOKEN_KEY);
-                return 'late_admin';
+                saveSessionState('late_admin', '', rememberMe);
+                return { ok: true, role: 'late_admin' };
             }
-            return false;
+            return { ok: false, reason: 'invalid_pin', message: 'รหัสผ่าน (PIN) ไม่ถูกต้อง' };
         }
 
+        let timeoutId = null;
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000);
+            timeoutId = setTimeout(() => controller.abort(), 20000);
 
             const response = await fetch(url, {
                 method: 'POST',
@@ -276,27 +392,26 @@ const DataManager = (() => {
                 body: JSON.stringify({ action: 'login', pin: pin }),
                 signal: controller.signal
             });
-            clearTimeout(timeoutId);
 
-            if (!response.ok) throw new Error('Network error');
+            if (!response.ok) {
+                return { ok: false, reason: 'server_error', message: `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${response.status})` };
+            }
             const result = await response.json();
 
             if (result.status === 'success' && result.token) {
-                sessionStorage.setItem(SESSION_TOKEN_KEY, result.token);
-                if (result.role === 'super_admin') {
-                    sessionStorage.setItem('tla_is_admin', 'true');
-                    sessionStorage.removeItem('tla_is_late_admin');
-                } else if (result.role === 'late_admin') {
-                    sessionStorage.setItem('tla_is_late_admin', 'true');
-                    sessionStorage.removeItem('tla_is_admin');
-                }
-                return result.role;
+                saveSessionState(result.role, result.token, rememberMe);
+                return { ok: true, role: result.role };
             }
 
-            return false;
+            return { ok: false, reason: 'invalid_pin', message: 'รหัสผ่าน (PIN) ไม่ถูกต้อง' };
         } catch (error) {
             console.error('Login request failed:', error);
-            return false;
+            if (error && error.name === 'AbortError') {
+                return { ok: false, reason: 'timeout', message: 'การเชื่อมต่อใช้เวลานานเกินกำหนด (Timeout) กรุณาลองใหม่อีกครั้ง' };
+            }
+            return { ok: false, reason: 'network', message: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาตรวจสอบอินเทอร์เน็ต' };
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
         }
     }
 
@@ -340,9 +455,7 @@ const DataManager = (() => {
         const token = getSessionToken();
         const url = getCloudUrl();
 
-        sessionStorage.removeItem('tla_is_admin');
-        sessionStorage.removeItem('tla_is_late_admin');
-        sessionStorage.removeItem(SESSION_TOKEN_KEY);
+        clearSessionStorageAll();
 
         if (url && token) {
             fetch(url, {
@@ -381,7 +494,7 @@ const DataManager = (() => {
 
         teachers.sort((a, b) => a.order - b.order);
 
-        if (needsSave) save(KEYS.teachers, teachers);
+        if (needsSave) localStorage.setItem(KEYS.teachers, JSON.stringify(teachers));
         return teachers;
     }
 
@@ -455,7 +568,7 @@ const DataManager = (() => {
         let teachers = load(KEYS.teachers, []);
         const teacher = teachers.find(t => t.id === id);
         if (!teacher) return false;
-        teacher.lineUserId = '';
+        teacher.lineUserId = '__RESET__';
         save(KEYS.teachers, teachers);
         return true;
     }
@@ -518,7 +631,7 @@ const DataManager = (() => {
             }
             return true;
         });
-        if (needsSave) save(KEYS.leaveRecords, records);
+        if (needsSave) localStorage.setItem(KEYS.leaveRecords, JSON.stringify(records));
         return records;
     }
 
@@ -562,20 +675,25 @@ const DataManager = (() => {
         for (const { month, year } of months) {
             const key = `${month}-${year}`;
 
-            // Helper to aggregate records of a specific type
             const aggregate = (type) => {
-                const typeRecords = records.filter(r => r.month === month && r.year === year && r.type === type);
+                const typeRecords = records.filter(r =>
+                    Number(r.month) === month &&
+                    toBEYear(r.year) === year &&
+                    normalizeLeaveType(r.type) === type
+                );
                 if (typeRecords.length === 0) return null;
 
-                return typeRecords.reduce((acc, curr) => {
-                    acc.times += curr.times;
-                    acc.days += curr.days;
+                const sum = typeRecords.reduce((acc, curr) => {
+                    acc.times += Number(curr.times) || 0;
+                    acc.days += Number(curr.days) || 0;
                     if (curr.notes) {
                         if (acc.notes) acc.notes += ', ' + curr.notes;
                         else acc.notes = curr.notes;
                     }
                     return acc;
                 }, { times: 0, days: 0, notes: '' });
+                sum.days = Math.round(sum.days * 100) / 100;
+                return sum;
             };
 
             result[key] = {
@@ -616,13 +734,34 @@ const DataManager = (() => {
     }
 
     function updateSettings(newSettings) {
-        const settings = { ...getSettings(), ...newSettings };
+        const cleanPatch = { ...newSettings };
+        if (getCloudUrl()) {
+            // Never persist plain-text PINs in localStorage when connected to Cloud
+            if (cleanPatch.adminPin !== undefined) {
+                pendingPinPatch.adminPin = String(cleanPatch.adminPin);
+                delete cleanPatch.adminPin;
+            }
+            if (cleanPatch.lateAdminPin !== undefined) {
+                pendingPinPatch.lateAdminPin = String(cleanPatch.lateAdminPin);
+                delete cleanPatch.lateAdminPin;
+            }
+        }
+        const settings = { ...getSettings(), ...cleanPatch };
+        delete settings.adminPin;
+        delete settings.lateAdminPin;
+        if (!getCloudUrl()) {
+            if (newSettings.adminPin !== undefined) settings.adminPin = newSettings.adminPin;
+            if (newSettings.lateAdminPin !== undefined) settings.lateAdminPin = newSettings.lateAdminPin;
+        }
         save(KEYS.settings, settings);
         return settings;
     }
 
     function getPeriodMonths() {
-        const { startMonth, endMonth, fiscalYear } = getSettings();
+        const settings = getSettings();
+        const startMonth = Number(settings.startMonth) || 10;
+        const endMonth = Number(settings.endMonth) || 3;
+        const fiscalYear = toBEYear(settings.fiscalYear) || 2569;
         const months = [];
 
         if (startMonth <= endMonth) {
@@ -797,7 +936,7 @@ const DataManager = (() => {
     function importLateData(jsonData) {
         try {
             const data = JSON.parse(jsonData);
-            if (Array.isArray(data)) {
+            if (Array.isArray(data) && data.every(item => item && typeof item === 'object' && item.teacherId && item.date)) {
                 localStorage.setItem(KEYS.lateArrivals, JSON.stringify(data));
                 triggerCloudSync();
                 return true;
@@ -834,7 +973,7 @@ const DataManager = (() => {
 
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000);
+            const timeoutId = setTimeout(() => controller.abort(), 55000);
 
             const response = await fetch(url, {
                 method: 'POST',
@@ -862,6 +1001,7 @@ const DataManager = (() => {
         getRemarks, getRemark, setRemark,
         getSettings, updateSettings, saveSettings: updateSettings, getPeriodMonths,
         getThaiMonth, getThaiMonthFull, THAI_MONTHS, THAI_MONTHS_FULL,
+        toBEYear, normalizeLeaveType, parseLocalDate, formatYMD, parseHolidaySet,
         exportData, importData,
         loadDemoData, hasData, clearAllData, clearLeaveData, clearLateData, importLateData, getLateArrivals, addLateArrival, deleteLateArrival
     };

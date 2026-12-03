@@ -6,16 +6,6 @@ const App = (() => {
     let currentPage = 'table';
 
     async function init() {
-        // LIFF External Open Button
-        const btnLiffExternal = document.getElementById('btn-liff-open-external');
-        if (btnLiffExternal) {
-            btnLiffExternal.addEventListener('click', () => {
-                if (typeof liff !== 'undefined' && liff.openWindow) {
-                    liff.openWindow({ url: location.href, external: true });
-                }
-            });
-        }
-
         setupNavigation();
         setupTheme();
         setupModals();
@@ -293,10 +283,27 @@ const App = (() => {
     // --- Auth ---
     function setupAuth() {
         const toggleBtn = document.getElementById('auth-toggle');
+        const loginForm = document.getElementById('auth-login-form');
         const loginBtn = document.getElementById('btn-login-submit');
         const pinInput = document.getElementById('auth-pin');
+        const rememberCheckbox = document.getElementById('auth-remember');
+        const authErrorEl = document.getElementById('auth-error-msg');
         const togglePinBtn = document.getElementById('btn-toggle-pin');
         const togglePinIcon = document.getElementById('icon-toggle-pin');
+
+        const clearAuthError = () => {
+            if (authErrorEl) {
+                authErrorEl.textContent = '';
+                authErrorEl.style.display = 'none';
+            }
+        };
+        const showAuthError = (msg) => {
+            if (authErrorEl) {
+                authErrorEl.textContent = msg;
+                authErrorEl.style.display = 'block';
+            }
+        };
+
         if (togglePinBtn) {
             togglePinBtn.addEventListener('click', () => {
                 if (pinInput.type === 'password') {
@@ -314,14 +321,10 @@ const App = (() => {
 
         toggleBtn.addEventListener('click', () => {
             if (isAdmin() || isLateAdmin()) {
-                // Logout
                 confirm('ต้องการออกจากระบบหรือไม่?', () => {
-                    // logout() clears the local session synchronously before it awaits
-                    // anything, so the UI is safe to refresh right away.
                     DataManager.logout();
                     updateAuthUI();
 
-                    // Reset filters so regular users see everyone
                     const tableFilter = document.getElementById('table-section-filter');
                     if (tableFilter) tableFilter.value = '';
                     const tableSearch = document.getElementById('table-search');
@@ -339,54 +342,70 @@ const App = (() => {
                     showToast('ออกจากระบบแล้ว', 'info');
                 });
             } else {
-                // Show login modal
                 pinInput.value = '';
+                pinInput.type = 'password';
+                if (togglePinIcon) togglePinIcon.textContent = 'visibility_off';
+                clearAuthError();
                 showModal('auth-modal');
-                setTimeout(() => pinInput.focus(), 200);
+                pinInput.focus({ preventScroll: true });
             }
         });
 
-        loginBtn.addEventListener('click', async () => {
+        pinInput.addEventListener('input', clearAuthError);
+
+        const handleLoginSubmit = async (e) => {
+            if (e) e.preventDefault();
+            clearAuthError();
+
             const pin = pinInput.value.trim();
             if (!pin) {
+                showAuthError('กรุณากรอกรหัสผ่าน (PIN)');
                 showToast('กรุณากรอกรหัสผ่าน', 'warning');
                 return;
             }
 
-            // login() now talks to the server (when a Cloud URL is configured), so give
-            // the user a bit of loading feedback instead of the modal appearing to hang.
+            const rememberMe = !!(rememberCheckbox && rememberCheckbox.checked);
+
             loginBtn.disabled = true;
             loginBtn.innerHTML = '<span class="material-icons-round spinning">sync</span> กำลังตรวจสอบ...';
 
-            let role = false;
+            let res = { ok: false, reason: 'network', message: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้' };
             try {
-                role = await DataManager.login(pin);
+                res = await DataManager.login(pin, rememberMe);
             } finally {
                 loginBtn.disabled = false;
                 loginBtn.innerHTML = loginBtnDefaultHtml;
             }
 
-            if (role) {
+            if (res && res.ok) {
                 hideModal('auth-modal');
                 updateAuthUI();
-                if (role === 'late_admin') {
+                if (res.role === 'late_admin') {
                     showToast('เข้าสู่ระบบครูเวร (บันทึกมาสาย)');
                     navigate('late-arrival');
                 } else {
                     showToast('เข้าสู่ระบบผู้ดูแลเรียบร้อย');
-                    navigate(currentPage); // Refresh page
+                    navigate(currentPage);
                 }
             } else {
-                showToast('รหัสผ่านไม่ถูกต้อง หรือไม่สามารถเชื่อมต่อฐานข้อมูลได้', 'error');
-                pinInput.value = '';
-                pinInput.focus();
+                const errMsg = (res && res.message) ? res.message : 'รหัสผ่านไม่ถูกต้อง หรือไม่สามารถเชื่อมต่อฐานข้อมูลได้';
+                showAuthError(errMsg);
+                showToast(errMsg, 'error');
+                if (res && res.reason === 'invalid_pin') {
+                    pinInput.value = '';
+                }
+                pinInput.focus({ preventScroll: true });
             }
-        });
+        };
 
-        // Enter key in pin input
-        pinInput.addEventListener('keyup', (e) => {
-            if (e.key === 'Enter') loginBtn.click();
-        });
+        if (loginForm) {
+            loginForm.addEventListener('submit', handleLoginSubmit);
+        } else {
+            loginBtn.addEventListener('click', handleLoginSubmit);
+            pinInput.addEventListener('keyup', (e) => {
+                if (e.key === 'Enter') handleLoginSubmit();
+            });
+        }
     }
 
     function isAdmin() {
@@ -579,7 +598,7 @@ const App = (() => {
     }
 
     return {
-        navigate, showModal, hideModal, showToast, confirm, isAdmin,
+        navigate, showModal, openModal: showModal, hideModal, showToast, confirm, isAdmin,
         showSyncIndicator, hideSyncIndicator, updateLastUpdatedText,
         updateAuthUI // exposed so DataManager can refresh the header when a session expires mid-sync
     };

@@ -5,6 +5,134 @@ const LeaveRequest = (() => {
     let datePickerStart = null;
     let datePickerEnd = null;
 
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function roundDays(n) {
+        return Math.round((Number(n) || 0) * 100) / 100;
+    }
+
+    function extractMaxDayFromNotes(notes) {
+        if (!notes) return 0;
+        const cleaned = String(notes).replace(/ครั้งที่\s*\d+/g, '').replace(/\d+\.\d+/g, '');
+        const matches = cleaned.match(/\b([1-9]|[12]\d|3[01])\b/g);
+        return matches ? Math.max(...matches.map(Number)) : 0;
+    }
+
+    function calcWorkdays(startDateStr, endDateStr, dayPeriod = 'full') {
+        const sDate = DataManager.parseLocalDate(startDateStr);
+        const eDate = DataManager.parseLocalDate(endDateStr);
+        if (!sDate || !eDate || eDate < sDate) return { valid: false, days: 0, workdays: 0 };
+
+        const holidaySet = DataManager.parseHolidaySet();
+        let workdays = 0;
+        const cur = new Date(sDate);
+        while (cur <= eDate) {
+            const dow = cur.getDay();
+            const ymd = DataManager.formatYMD(cur);
+            if (dow !== 0 && dow !== 6 && !holidaySet.has(ymd)) {
+                workdays++;
+            }
+            cur.setDate(cur.getDate() + 1);
+        }
+
+        if (workdays === 0) return { valid: true, days: 0, workdays: 0 };
+        if (workdays === 1 && (dayPeriod === 'morning' || dayPeriod === 'afternoon')) {
+            return { valid: true, days: 0.5, workdays: 1 };
+        }
+        return { valid: true, days: workdays, workdays: workdays };
+    }
+
+    function splitLeaveByMonth(startDateStr, endDateStr, requestedDays) {
+        const sDate = DataManager.parseLocalDate(startDateStr);
+        const eDate = DataManager.parseLocalDate(endDateStr);
+        if (!sDate || !eDate || eDate < sDate) return [];
+
+        const holidaySet = DataManager.parseHolidaySet();
+        const buckets = [];
+        const bucketMap = {};
+
+        const cur = new Date(sDate);
+        while (cur <= eDate) {
+            const dow = cur.getDay();
+            const ymd = DataManager.formatYMD(cur);
+            if (dow !== 0 && dow !== 6 && !holidaySet.has(ymd)) {
+                const m = cur.getMonth() + 1;
+                const y = cur.getFullYear() + 543;
+                const key = `${y}-${m}`;
+                if (!bucketMap[key]) {
+                    bucketMap[key] = { month: m, year: y, days: 0, firstDay: cur.getDate(), lastDay: cur.getDate() };
+                    buckets.push(bucketMap[key]);
+                }
+                bucketMap[key].days++;
+                bucketMap[key].lastDay = cur.getDate();
+            }
+            cur.setDate(cur.getDate() + 1);
+        }
+
+        if (buckets.length === 0) {
+            return [{
+                month: sDate.getMonth() + 1,
+                year: sDate.getFullYear() + 543,
+                times: 1,
+                days: Number(requestedDays) || 0,
+                notes: `${sDate.getDate()} ${DataManager.getThaiMonth(sDate.getMonth() + 1)}`
+            }];
+        }
+
+        if (buckets.length === 1 && Number(requestedDays) > 0 && Number(requestedDays) < 1) {
+            buckets[0].days = Number(requestedDays);
+        }
+
+        return buckets.map((b, idx) => {
+            const mName = DataManager.getThaiMonth(b.month);
+            const note = b.firstDay === b.lastDay ? `${b.firstDay} ${mName}` : `${b.firstDay}-${b.lastDay} ${mName}`;
+            return {
+                month: b.month,
+                year: b.year,
+                times: idx === 0 ? 1 : 0,
+                days: roundDays(b.days),
+                notes: note
+            };
+        });
+    }
+
+    function updateDaysPreview() {
+        const startEl = document.getElementById('lr-start-date');
+        const endEl = document.getElementById('lr-end-date');
+        const periodEl = document.getElementById('lr-day-period');
+        const previewEl = document.getElementById('lr-days-preview');
+        if (!startEl || !endEl || !previewEl) return;
+
+        const s = startEl.value;
+        const e = endEl.value;
+        if (!s || !e) {
+            previewEl.textContent = 'เลือกวันที่เพื่อคำนวณวันทำการ';
+            return;
+        }
+
+        if (periodEl && s !== e && periodEl.value !== 'full') {
+            periodEl.value = 'full';
+        }
+        if (periodEl) {
+            const isSingleDay = s === e;
+            Array.from(periodEl.options).forEach(opt => {
+                if (opt.value !== 'full') opt.disabled = !isSingleDay;
+            });
+        }
+
+        const res = calcWorkdays(s, e, periodEl ? periodEl.value : 'full');
+        if (!res.valid) {
+            previewEl.textContent = 'วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่มต้น';
+        } else if (res.days === 0) {
+            previewEl.textContent = 'ตรงกับวันหยุดทั้งหมด (0 วันทำการ)';
+        } else {
+            previewEl.innerHTML = `นับเป็นวันลา <strong style="color:var(--primary);">${res.days}</strong> วันทำการ`;
+        }
+    }
+
     async function init() {
         bindEvents();
         
@@ -134,13 +262,25 @@ const LeaveRequest = (() => {
             onChange: function(selectedDates, dateStr, instance) {
                 if (datePickerEnd) {
                     datePickerEnd.set('minDate', dateStr);
+                    if (!document.getElementById('lr-end-date').value) {
+                        datePickerEnd.setDate(dateStr, false);
+                    }
                 }
+                updateDaysPreview();
             }
         });
 
         datePickerEnd = flatpickr("#lr-end-date", {
             ...fpCommonConfig,
+            onChange: function() {
+                updateDaysPreview();
+            }
         });
+
+        const dayPeriodEl = document.getElementById('lr-day-period');
+        if (dayPeriodEl) {
+            dayPeriodEl.addEventListener('change', updateDaysPreview);
+        }
 
         const btnSubmit = document.getElementById('btn-submit-leave-request');
         if (btnSubmit) {
@@ -150,16 +290,18 @@ const LeaveRequest = (() => {
         const btnExt = document.getElementById('btn-liff-open-external');
         if (btnExt) {
             btnExt.addEventListener('click', () => {
+                const rId = btnExt.getAttribute('data-reqid');
+                let targetUrl = window.location.origin + window.location.pathname;
+                if (rId) {
+                    targetUrl += '?print=' + encodeURIComponent(rId) + '&cb=' + Date.now();
+                } else {
+                    targetUrl = window.location.href;
+                }
+                App.showToast('กำลังเปิดเบราว์เซอร์...', 'info');
                 if (window.liff && liff.openWindow) {
-                    const rId = btnExt.getAttribute('data-reqid');
-                    let targetUrl = window.location.origin + window.location.pathname;
-                    if (rId) {
-                        targetUrl += '?print=' + encodeURIComponent(rId) + '&cb=' + Date.now();
-                    } else {
-                        targetUrl = window.location.href; // fallback
-                    }
-                    App.showToast('กำลังเปิดเบราว์เซอร์...', 'info');
                     liff.openWindow({ url: targetUrl, external: true });
+                } else {
+                    window.open(targetUrl, '_blank');
                 }
             });
         }
@@ -186,9 +328,9 @@ const LeaveRequest = (() => {
             });
             
             for (const sec in grouped) {
-                html += `<optgroup label="${sec}">`;
+                html += `<optgroup label="${escapeHtml(sec)}">`;
                 grouped[sec].forEach(t => {
-                    html += `<option value="${t.id}">${t.name}</option>`;
+                    html += `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`;
                 });
                 html += `</optgroup>`;
             }
@@ -200,8 +342,10 @@ const LeaveRequest = (() => {
         // Clear form
         if (document.getElementById('lr-reason')) document.getElementById('lr-reason').value = '';
         if (document.getElementById('lr-contact')) document.getElementById('lr-contact').value = '';
+        if (document.getElementById('lr-day-period')) document.getElementById('lr-day-period').value = 'full';
         if (datePickerStart) datePickerStart.clear();
         if (datePickerEnd) datePickerEnd.clear();
+        updateDaysPreview();
 
         // Render Manage Requests Table (Admin)
         renderManageTable();
@@ -232,8 +376,8 @@ const LeaveRequest = (() => {
             else if (req.status === 'approved') statusBadge = '<span style="background:#bbf7d0;color:#166534;padding:4px 8px;border-radius:12px;font-size:0.8rem;font-weight:600;">อนุมัติแล้ว</span>';
             else if (req.status === 'rejected') statusBadge = '<span style="background:#fecaca;color:#991b1b;padding:4px 8px;border-radius:12px;font-size:0.8rem;font-weight:600;">ยกเลิกแล้ว</span>';
 
-            const startDate = new Date(req.startDate);
-            const endDate = new Date(req.endDate);
+            const startDate = DataManager.parseLocalDate(req.startDate) || new Date(req.startDate);
+            const endDate = DataManager.parseLocalDate(req.endDate) || new Date(req.endDate);
             const startStr = startDate.getDate() + ' ' + DataManager.THAI_MONTHS[startDate.getMonth() + 1] + ' ' + (startDate.getFullYear() + 543).toString().slice(2);
             const endStr = endDate.getDate() + ' ' + DataManager.THAI_MONTHS[endDate.getMonth() + 1] + ' ' + (endDate.getFullYear() + 543).toString().slice(2);
             
@@ -272,29 +416,35 @@ const LeaveRequest = (() => {
             return;
         }
 
-        const sDate = new Date(startDate);
-        const eDate = new Date(endDate);
-        if (eDate < sDate) {
+        const dayPeriodEl = document.getElementById('lr-day-period');
+        const dayPeriod = dayPeriodEl ? dayPeriodEl.value : 'full';
+        const calc = calcWorkdays(startDate, endDate, dayPeriod);
+
+        if (!calc.valid) {
             App.showToast('วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่มต้น', 'warning');
             return;
         }
 
-        // Calculate business days (simple: difference + 1, skipping weekends)
-        let days = 0;
-        let curDate = new Date(startDate);
-        while (curDate <= eDate) {
-            const day = curDate.getDay();
-            if (day !== 0 && day !== 6) days++; // Skip Sunday(0) and Saturday(6)
-            curDate.setDate(curDate.getDate() + 1);
-        }
-
-        if (days === 0) {
-            App.showToast('ช่วงเวลาที่เลือกตรงกับวันหยุดสุดสัปดาห์ทั้งหมด', 'warning');
+        if (calc.days === 0) {
+            App.showToast('ช่วงเวลาที่เลือกตรงกับวันหยุดทั้งหมด', 'warning');
             return;
         }
 
+        if (startDate !== endDate && dayPeriod !== 'full') {
+            App.showToast('การลาครึ่งวันเลือกได้เฉพาะลาวันเดียวเท่านั้น', 'warning');
+            return;
+        }
+
+        let finalReason = reason.trim();
+        if (calc.days === 0.5) {
+            const periodTag = dayPeriod === 'morning' ? 'ครึ่งวันเช้า' : 'ครึ่งวันบ่าย';
+            if (!finalReason.includes(periodTag)) {
+                finalReason = `${finalReason} (${periodTag})`;
+            }
+        }
+
         const reqData = {
-            teacherId, type, reason, startDate, endDate, contact, days
+            teacherId, type, reason: finalReason, startDate, endDate, contact, days: calc.days, dayPeriod
         };
 
         const btnSubmit = document.getElementById('btn-submit-leave-request');
@@ -400,8 +550,8 @@ const LeaveRequest = (() => {
 
         document.getElementById('print-reason').textContent = req.reason;
 
-        const sD = new Date(req.startDate);
-        const eD = new Date(req.endDate);
+        const sD = DataManager.parseLocalDate(req.startDate) || new Date(req.startDate);
+        const eD = DataManager.parseLocalDate(req.endDate) || new Date(req.endDate);
         document.getElementById('print-start-d').textContent = sD.getDate();
         document.getElementById('print-start-m').textContent = DataManager.THAI_MONTHS_FULL[sD.getMonth() + 1];
         document.getElementById('print-start-y').textContent = sD.getFullYear() + 543;
@@ -414,29 +564,37 @@ const LeaveRequest = (() => {
         document.getElementById('print-contact').textContent = req.contact;
         document.getElementById('print-sign-name').textContent = t.name;
 
-        // Calculate past leave
+        // Calculate past leave in current period accurately
         const records = DataManager.getLeaveRecords();
         const periodMonths = DataManager.getPeriodMonths();
         let pastSick = 0, pastSickCount = 0;
         let pastPers = 0, pastPersCount = 0;
         let pastMat = 0, pastMatCount = 0;
         let lastLeave = null;
+        let lastScore = -1;
 
-        records.forEach(r => {
-            if (r.teacherId === req.teacherId) {
-                // Determine if record is in current fiscal year
-                const isInPeriod = periodMonths.some(pm => pm.month === r.month && pm.year === r.year);
-                
-                if (isInPeriod) {
-                    if (r.type === 'sick' || r.type === 'ป่วย') { pastSick += r.days; pastSickCount += r.times || 1; }
-                    if (r.type === 'personal' || r.type === 'ลากิจส่วนตัว') { pastPers += r.days; pastPersCount += r.times || 1; }
-                    if (r.type === 'maternity' || r.type === 'ลาคลอดบุตร') { pastMat += r.days; pastMatCount += r.times || 1; }
-                }
+        records.forEach((r, idx) => {
+            if (r.teacherId !== req.teacherId) return;
+            if (!((Number(r.days) || 0) > 0 || (Number(r.times) || 0) > 0)) return;
 
-                // Find last leave (overall history is fine for determining last leave taken)
-                if (!lastLeave || r.year > lastLeave.year || (r.year === lastLeave.year && r.month > lastLeave.month)) {
-                    lastLeave = r;
-                }
+            const rYear = DataManager.toBEYear(r.year);
+            const rMonth = Number(r.month) || 1;
+            const nType = DataManager.normalizeLeaveType(r.type);
+            const rTimes = (r.times !== undefined && r.times !== null && r.times !== '') ? Number(r.times) : 1;
+            const rDays = Number(r.days) || 0;
+
+            const isInPeriod = periodMonths.some(pm => pm.month === rMonth && pm.year === rYear);
+            if (isInPeriod) {
+                if (nType === 'sick') { pastSick += rDays; pastSickCount += rTimes; }
+                if (nType === 'personal') { pastPers += rDays; pastPersCount += rTimes; }
+                if (nType === 'maternity') { pastMat += rDays; pastMatCount += rTimes; }
+            }
+
+            const maxDay = extractMaxDayFromNotes(r.notes) || 1;
+            const score = rYear * 100000 + rMonth * 1000 + maxDay * 10 + (idx % 10);
+            if (!lastLeave || score > lastScore) {
+                lastScore = score;
+                lastLeave = { ...r, normType: nType };
             }
         });
 
@@ -448,39 +606,55 @@ const LeaveRequest = (() => {
         document.getElementById('print-last-days').textContent = '........';
 
         if (lastLeave) {
-            if (lastLeave.type === 'sick' || lastLeave.type === 'ป่วย') document.getElementById('print-last-cb-sick').textContent = '☑';
-            if (lastLeave.type === 'personal' || lastLeave.type === 'กิจส่วนตัว') document.getElementById('print-last-cb-personal').textContent = '☑';
-            if (lastLeave.type === 'maternity' || lastLeave.type === 'คลอดบุตร') document.getElementById('print-last-cb-maternity').textContent = '☑';
+            if (lastLeave.normType === 'sick') document.getElementById('print-last-cb-sick').textContent = '☑';
+            if (lastLeave.normType === 'personal') document.getElementById('print-last-cb-personal').textContent = '☑';
+            if (lastLeave.normType === 'maternity') document.getElementById('print-last-cb-maternity').textContent = '☑';
             
             document.getElementById('print-last-start').textContent = lastLeave.notes || '(ดูในสถิติ)';
             document.getElementById('print-last-days').textContent = lastLeave.days;
         }
 
-        // Adjust past stats if this request is already approved (already in records)
-        let isApproved = req.status === 'approved';
-        let dPastSick = isApproved && req.type === 'ป่วย' ? pastSick - req.days : pastSick;
-        let dPastSickC = isApproved && req.type === 'ป่วย' ? pastSickCount - 1 : pastSickCount;
-        let dPastPers = isApproved && req.type === 'กิจส่วนตัว' ? pastPers - req.days : pastPers;
-        let dPastPersC = isApproved && req.type === 'กิจส่วนตัว' ? pastPersCount - 1 : pastPersCount;
-        let dPastMat = isApproved && req.type === 'คลอดบุตร' ? pastMat - req.days : pastMat;
-        let dPastMatC = isApproved && req.type === 'คลอดบุตร' ? pastMatCount - 1 : pastMatCount;
+        // Adjust past stats ONLY for portion of this request that falls inside current periodMonths
+        const reqNormType = DataManager.normalizeLeaveType(req.type);
+        let reqDaysInPeriod = 0;
+        let reqTimesInPeriod = 0;
+        if (req.status === 'approved') {
+            const parts = splitLeaveByMonth(req.startDate, req.endDate, req.days);
+            parts.forEach(p => {
+                if (periodMonths.some(pm => pm.month === p.month && pm.year === p.year)) {
+                    reqDaysInPeriod += p.days;
+                    reqTimesInPeriod += p.times;
+                }
+            });
+        }
+
+        const dPastSick = roundDays(Math.max(0, reqNormType === 'sick' ? pastSick - reqDaysInPeriod : pastSick));
+        const dPastSickC = Math.max(0, reqNormType === 'sick' ? pastSickCount - reqTimesInPeriod : pastSickCount);
+        const dPastPers = roundDays(Math.max(0, reqNormType === 'personal' ? pastPers - reqDaysInPeriod : pastPers));
+        const dPastPersC = Math.max(0, reqNormType === 'personal' ? pastPersCount - reqTimesInPeriod : pastPersCount);
+        const dPastMat = roundDays(Math.max(0, reqNormType === 'maternity' ? pastMat - reqDaysInPeriod : pastMat));
+        const dPastMatC = Math.max(0, reqNormType === 'maternity' ? pastMatCount - reqTimesInPeriod : pastMatCount);
+
+        const reqDaysNum = roundDays(req.days);
 
         // Stats Table (Format: Count/Days)
         document.getElementById('print-stat-sick-past').textContent = dPastSick > 0 ? `${dPastSickC}/${dPastSick}` : '-';
         document.getElementById('print-stat-pers-past').textContent = dPastPers > 0 ? `${dPastPersC}/${dPastPers}` : '-';
         document.getElementById('print-stat-mat-past').textContent = dPastMat > 0 ? `${dPastMatC}/${dPastMat}` : '-';
 
-        document.getElementById('print-stat-sick-now').textContent = req.type === 'ป่วย' ? `1/${req.days}` : '-';
-        document.getElementById('print-stat-pers-now').textContent = req.type === 'กิจส่วนตัว' ? `1/${req.days}` : '-';
-        document.getElementById('print-stat-mat-now').textContent = req.type === 'คลอดบุตร' ? `1/${req.days}` : '-';
+        document.getElementById('print-stat-sick-now').textContent = reqNormType === 'sick' ? `1/${reqDaysNum}` : '-';
+        document.getElementById('print-stat-pers-now').textContent = reqNormType === 'personal' ? `1/${reqDaysNum}` : '-';
+        document.getElementById('print-stat-mat-now').textContent = reqNormType === 'maternity' ? `1/${reqDaysNum}` : '-';
 
-        document.getElementById('print-stat-sick-total').textContent = req.type === 'ป่วย' ? `${dPastSickC + 1}/${dPastSick + req.days}` : (dPastSick > 0 ? `${dPastSickC}/${dPastSick}` : '-');
-        document.getElementById('print-stat-pers-total').textContent = req.type === 'กิจส่วนตัว' ? `${dPastPersC + 1}/${dPastPers + req.days}` : (dPastPers > 0 ? `${dPastPersC}/${dPastPers}` : '-');
-        document.getElementById('print-stat-mat-total').textContent = req.type === 'คลอดบุตร' ? `${dPastMatC + 1}/${dPastMat + req.days}` : (dPastMat > 0 ? `${dPastMatC}/${dPastMat}` : '-');
+        document.getElementById('print-stat-sick-total').textContent = reqNormType === 'sick' ? `${dPastSickC + 1}/${roundDays(dPastSick + reqDaysNum)}` : (dPastSick > 0 ? `${dPastSickC}/${dPastSick}` : '-');
+        document.getElementById('print-stat-pers-total').textContent = reqNormType === 'personal' ? `${dPastPersC + 1}/${roundDays(dPastPers + reqDaysNum)}` : (dPastPers > 0 ? `${dPastPersC}/${dPastPers}` : '-');
+        document.getElementById('print-stat-mat-total').textContent = reqNormType === 'maternity' ? `${dPastMatC + 1}/${roundDays(dPastMat + reqDaysNum)}` : (dPastMat > 0 ? `${dPastMatC}/${dPastMat}` : '-');
 
         // Check if in LINE LIFF app to prevent window.print() hanging
         if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
-            if (window.App && App.openModal) App.openModal('liff-pdf-guide-modal');
+            const btnExt = document.getElementById('btn-liff-open-external');
+            if (btnExt) btnExt.setAttribute('data-reqid', reqId);
+            if (window.App && App.showModal) App.showModal('liff-pdf-guide-modal');
         } else {
             const originalTitle = document.title;
             document.title = ' ';
@@ -494,85 +668,59 @@ const LeaveRequest = (() => {
     function approveRequest(reqId) {
         if(!DataManager.isAdmin()) return;
         
-        if(confirm('ต้องการอนุมัติและบันทึกสถิติการลานี้ใช่หรือไม่?')) {
+        App.confirm('ต้องการอนุมัติและบันทึกสถิติการลานี้ใช่หรือไม่?', () => {
             const requests = DataManager.getLeaveRequests();
             const req = requests.find(r => r.id === reqId);
             if (!req) return;
 
-            // Convert to leave event
-            const startDate = new Date(req.startDate);
-            const endDate = new Date(req.endDate);
-            let eType = req.type === 'ป่วย' ? 'sick' : req.type === 'กิจส่วนตัว' ? 'personal' : 'maternity';
-            
-            let noteStr = '';
-            const sDay = startDate.getDate();
-            const sMonth = DataManager.getThaiMonth(startDate.getMonth() + 1);
-            
-            if (req.startDate === req.endDate) {
-                noteStr = `${sDay} ${sMonth}`;
-            } else {
-                const eDay = endDate.getDate();
-                const eMonth = DataManager.getThaiMonth(endDate.getMonth() + 1);
-                if (startDate.getMonth() === endDate.getMonth()) {
-                    noteStr = `${sDay}-${eDay} ${sMonth}`;
-                } else {
-                    noteStr = `${sDay} ${sMonth} - ${eDay} ${eMonth}`;
-                }
-            }
+            const eType = DataManager.normalizeLeaveType(req.type) || 'personal';
+            const monthlyParts = splitLeaveByMonth(req.startDate, req.endDate, req.days);
 
-            const eventData = {
-                teacherId: req.teacherId,
-                month: startDate.getMonth() + 1,
-                year: startDate.getFullYear() + 543,
-                type: eType,
-                times: 1,
-                days: req.days,
-                notes: noteStr
-            };
-
-            DataManager.addLeaveEvent(
-                eventData.teacherId, 
-                eventData.month, 
-                eventData.year, 
-                eventData.type, 
-                eventData.times, 
-                eventData.days, 
-                eventData.notes
-            );
+            monthlyParts.forEach(part => {
+                DataManager.addLeaveEvent(
+                    req.teacherId,
+                    part.month,
+                    part.year,
+                    eType,
+                    part.times,
+                    part.days,
+                    part.notes
+                );
+            });
             DataManager.updateLeaveRequestStatus(reqId, 'approved');
             
             App.showToast('อนุมัติและบันทึกสถิติเรียบร้อย', 'success');
             renderManageTable();
-        }
+        });
     }
 
     function rejectRequest(reqId) {
         if(!DataManager.isAdmin()) return;
         
-        if(confirm('ต้องการยกเลิกคำขอลานี้ใช่หรือไม่?')) {
+        App.confirm('ต้องการยกเลิกคำขอลานี้ใช่หรือไม่?', () => {
             DataManager.updateLeaveRequestStatus(reqId, 'rejected');
             App.showToast('ยกเลิกคำขอลาแล้ว', 'info');
             renderManageTable();
-        }
+        });
     }
 
     function clearRequests() {
         if(!DataManager.isAdmin()) return;
 
-        if(confirm('ต้องการล้างรายการที่อนุมัติ/ยกเลิกแล้วออกจากตารางใช่หรือไม่?')) {
+        App.confirm('ต้องการล้างรายการที่อนุมัติ/ยกเลิกแล้วออกจากตารางใช่หรือไม่?', () => {
             DataManager.clearCompletedLeaveRequests();
             renderManageTable();
-        }
+        });
     }
 
     function deleteRequest(reqId) {
         if(!DataManager.isAdmin()) return;
 
-        if(confirm('ต้องการลบรายการคำขอลานี้ออกจากระบบใช่หรือไม่?')) {
+        App.confirm('ต้องการลบรายการคำขอลานี้ออกจากระบบใช่หรือไม่?', () => {
             DataManager.deleteLeaveRequest(reqId);
             App.showToast('ลบรายการคำขอลาแล้ว', 'info');
             renderManageTable();
-        }
+        });
     }
 
     return {

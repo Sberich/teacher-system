@@ -25,6 +25,7 @@
         this.list.className = 'crystal-dropdown-list';
         this.wrapper.appendChild(this.list);
 
+        this.searchInput = null;
         this.renderOptions();
         this.updateDisplay();
 
@@ -34,8 +35,8 @@
             this.toggle();
         });
 
-        document.addEventListener('click', () => {
-            if (this.isOpen) this.close();
+        document.addEventListener('click', (e) => {
+            if (this.isOpen && !this.wrapper.contains(e.target)) this.close();
         });
 
         this.select.addEventListener('change', () => this.updateDisplay());
@@ -54,25 +55,43 @@
 
     renderOptions() {
         this.list.innerHTML = '';
+        this.searchInput = null;
+        const totalOptions = Array.from(this.select.querySelectorAll('option')).filter(o => o.value !== '').length;
+        if (totalOptions > 8) {
+            const searchWrap = document.createElement('div');
+            searchWrap.className = 'crystal-search-box';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'crystal-search-input';
+            input.placeholder = 'พิมพ์ค้นหาชื่อ...';
+            input.addEventListener('click', (e) => e.stopPropagation());
+            input.addEventListener('input', () => this.filterOptions(input.value));
+            searchWrap.appendChild(input);
+            this.list.appendChild(searchWrap);
+            this.searchInput = input;
+        }
+
         Array.from(this.select.children).forEach(child => {
             if (child.tagName === 'OPTGROUP') {
                 const groupTitle = document.createElement('div');
                 groupTitle.className = 'crystal-optgroup';
                 groupTitle.innerText = child.label;
                 this.list.appendChild(groupTitle);
-                Array.from(child.children).forEach(option => this.createOptionElement(option));
+                Array.from(child.children).forEach(option => this.createOptionElement(option, groupTitle));
             } else if (child.tagName === 'OPTION') {
-                this.createOptionElement(child);
+                this.createOptionElement(child, null);
             }
         });
     }
 
-    createOptionElement(option) {
+    createOptionElement(option, groupTitle) {
         if (option.value === '') return;
         const item = document.createElement('div');
         item.className = 'crystal-option';
+        item.dataset.value = option.value;
         item.innerText = option.innerText;
         if (option.selected) item.classList.add('selected');
+        if (groupTitle) item._groupTitle = groupTitle;
         
         item.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -81,6 +100,20 @@
             this.close();
         });
         this.list.appendChild(item);
+    }
+
+    filterOptions(query) {
+        const q = (query || '').trim().toLowerCase();
+        const groups = this.list.querySelectorAll('.crystal-optgroup');
+        groups.forEach(g => { g.style.display = 'none'; });
+
+        this.list.querySelectorAll('.crystal-option').forEach(item => {
+            const match = !q || item.innerText.toLowerCase().includes(q);
+            item.style.display = match ? '' : 'none';
+            if (match && item._groupTitle) {
+                item._groupTitle.style.display = '';
+            }
+        });
     }
 
     updateDisplay() {
@@ -96,7 +129,7 @@
         const items = this.list.querySelectorAll('.crystal-option');
         items.forEach(item => item.classList.remove('selected'));
         if (selected && selected.value !== '') {
-            const selectedItem = Array.from(items).find(i => i.innerText === selected.innerText);
+            const selectedItem = Array.from(items).find(i => i.dataset.value === selected.value);
             if (selectedItem) selectedItem.classList.add('selected');
         }
     }
@@ -113,6 +146,10 @@
         this.isOpen = true;
         this.wrapper.classList.add('open');
         this.list.style.display = 'block';
+        if (this.searchInput) {
+            this.searchInput.value = '';
+            this.filterOptions('');
+        }
     }
 
     close() {

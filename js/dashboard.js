@@ -40,16 +40,20 @@ const Dashboard = (() => {
         const records = DataManager.getLeaveRecords();
         const months = DataManager.getPeriodMonths();
 
+        const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
         const periodRecords = records.filter(r =>
-            months.some(m => m.month === r.month && m.year === r.year)
+            months.some(m => m.month === Number(r.month) && m.year === DataManager.toBEYear(r.year))
         );
 
-        const totalPersonal = periodRecords.filter(r => r.type === 'personal').reduce((s, r) => s + r.days, 0);
-        const totalSick = periodRecords.filter(r => r.type === 'sick').reduce((s, r) => s + r.days, 0);
-        const totalAll = totalPersonal + totalSick;
+        const personalRecs = periodRecords.filter(r => DataManager.normalizeLeaveType(r.type) === 'personal');
+        const sickRecs = periodRecords.filter(r => DataManager.normalizeLeaveType(r.type) === 'sick');
 
-        const timesPersonal = periodRecords.filter(r => r.type === 'personal').reduce((s, r) => s + r.times, 0);
-        const timesSick = periodRecords.filter(r => r.type === 'sick').reduce((s, r) => s + r.times, 0);
+        const totalPersonal = r2(personalRecs.reduce((s, r) => s + (Number(r.days) || 0), 0));
+        const totalSick = r2(sickRecs.reduce((s, r) => s + (Number(r.days) || 0), 0));
+        const totalAll = r2(totalPersonal + totalSick);
+
+        const timesPersonal = personalRecs.reduce((s, r) => s + (Number(r.times) || 0), 0);
+        const timesSick = sickRecs.reduce((s, r) => s + (Number(r.times) || 0), 0);
         const timesAll = timesPersonal + timesSick;
 
         const container = document.getElementById('dashboard-cards');
@@ -94,13 +98,14 @@ const Dashboard = (() => {
 
         const labels = months.map(m => `${DataManager.getThaiMonth(m.month)} ${m.year}`);
 
+        const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
         const personalData = months.map(m =>
-            records.filter(r => r.month === m.month && r.year === m.year && r.type === 'personal')
-                .reduce((s, r) => s + r.days, 0)
+            r2(records.filter(r => Number(r.month) === m.month && DataManager.toBEYear(r.year) === m.year && DataManager.normalizeLeaveType(r.type) === 'personal')
+                .reduce((s, r) => s + (Number(r.days) || 0), 0))
         );
         const sickData = months.map(m =>
-            records.filter(r => r.month === m.month && r.year === m.year && r.type === 'sick')
-                .reduce((s, r) => s + r.days, 0)
+            r2(records.filter(r => Number(r.month) === m.month && DataManager.toBEYear(r.year) === m.year && DataManager.normalizeLeaveType(r.type) === 'sick')
+                .reduce((s, r) => s + (Number(r.days) || 0), 0))
         );
 
         if (monthlyChart) monthlyChart.destroy();
@@ -186,13 +191,12 @@ const Dashboard = (() => {
         const records = DataManager.getLeaveRecords();
         const months = DataManager.getPeriodMonths();
 
+        const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
         const periodRecords = records.filter(r =>
-            months.some(m => m.month === r.month && m.year === r.year)
+            months.some(m => m.month === Number(r.month) && m.year === DataManager.toBEYear(r.year))
         );
 
-        // Group teachers by section
         const sections = [...new Set(teachers.map(t => t.section || 'ทั่วไป'))].sort();
-        
         const personalData = [];
         const sickData = [];
 
@@ -200,8 +204,8 @@ const Dashboard = (() => {
             const secTeacherIds = teachers.filter(t => (t.section || 'ทั่วไป') === sec).map(t => t.id);
             const secRecords = periodRecords.filter(r => secTeacherIds.includes(r.teacherId));
             
-            personalData.push(secRecords.filter(r => r.type === 'personal').reduce((s, r) => s + r.days, 0));
-            sickData.push(secRecords.filter(r => r.type === 'sick').reduce((s, r) => s + r.days, 0));
+            personalData.push(r2(secRecords.filter(r => DataManager.normalizeLeaveType(r.type) === 'personal').reduce((s, r) => s + (Number(r.days) || 0), 0)));
+            sickData.push(r2(secRecords.filter(r => DataManager.normalizeLeaveType(r.type) === 'sick').reduce((s, r) => s + (Number(r.days) || 0), 0)));
         });
 
         if (sectionChart) sectionChart.destroy();
@@ -540,31 +544,46 @@ const Dashboard = (() => {
         const labels = posOrder;
         const maleData = posOrder.map(p => counts[p]['ชาย']);
         const femaleData = posOrder.map(p => counts[p]['หญิง']);
+        const unspecData = posOrder.map(p => counts[p]['ไม่ระบุ']);
+        const hasUnspec = unspecData.some(v => v > 0);
+
+        const datasets = [
+            {
+                label: 'ชาย',
+                data: maleData,
+                backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                borderColor: 'rgba(59, 130, 246, 1)',
+                borderWidth: 1,
+                borderRadius: 4,
+                maxBarThickness: 30
+            },
+            {
+                label: 'หญิง',
+                data: femaleData,
+                backgroundColor: 'rgba(236, 72, 153, 0.8)',
+                borderColor: 'rgba(236, 72, 153, 1)',
+                borderWidth: 1,
+                borderRadius: 4,
+                maxBarThickness: 30
+            }
+        ];
+        if (hasUnspec) {
+            datasets.push({
+                label: 'ไม่ระบุ',
+                data: unspecData,
+                backgroundColor: 'rgba(156, 163, 175, 0.8)',
+                borderColor: 'rgba(156, 163, 175, 1)',
+                borderWidth: 1,
+                borderRadius: 4,
+                maxBarThickness: 30
+            });
+        }
 
         positionChart = new Chart(canvas, {
             type: 'bar',
             data: {
                 labels: labels,
-                datasets: [
-                    {
-                        label: 'ชาย',
-                        data: maleData,
-                        backgroundColor: 'rgba(59, 130, 246, 0.8)',
-                        borderColor: 'rgba(59, 130, 246, 1)',
-                        borderWidth: 1,
-                        borderRadius: 4,
-                        maxBarThickness: 30
-                    },
-                    {
-                        label: 'หญิง',
-                        data: femaleData,
-                        backgroundColor: 'rgba(236, 72, 153, 0.8)',
-                        borderColor: 'rgba(236, 72, 153, 1)',
-                        borderWidth: 1,
-                        borderRadius: 4,
-                        maxBarThickness: 30
-                    }
-                ]
+                datasets: datasets
             },
             options: {
                 responsive: true,

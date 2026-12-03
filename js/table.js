@@ -114,6 +114,15 @@ const LeaveTable = (() => {
         }
         window.addEventListener('scroll', hideCustomTooltip, { passive: true });
         document.addEventListener('mouseleave', hideCustomTooltip);
+        document.addEventListener('touchstart', (e) => {
+            const colName = e.target.closest('.col-name[data-tooltip]');
+            if (colName) {
+                const text = colName.getAttribute('data-tooltip');
+                if (text) showCustomTooltip(text, colName);
+            } else {
+                hideCustomTooltip();
+            }
+        }, { passive: true });
     }
 
     let noteDatePicker = null;
@@ -320,8 +329,10 @@ const LeaveTable = (() => {
             });
 
             // Summary columns
+            tTotals.sick.days = Math.round(tTotals.sick.days * 100) / 100;
+            tTotals.personal.days = Math.round(tTotals.personal.days * 100) / 100;
             const totalTimes = tTotals.sick.times + tTotals.personal.times;
-            const totalDays = tTotals.sick.days + tTotals.personal.days;
+            const totalDays = Math.round((tTotals.sick.days + tTotals.personal.days) * 100) / 100;
 
             html += `<td class="summary-cell type-sick">${fmtTotal(tTotals.sick)}</td>`;
             html += `<td class="summary-cell type-personal">${fmtTotal(tTotals.personal)}</td>`;
@@ -357,8 +368,10 @@ const LeaveTable = (() => {
             });
         });
 
+        schoolTotals.sick.days = Math.round(schoolTotals.sick.days * 100) / 100;
+        schoolTotals.personal.days = Math.round(schoolTotals.personal.days * 100) / 100;
         const grandTimes = schoolTotals.sick.times + schoolTotals.personal.times;
-        const grandDays = schoolTotals.sick.days + schoolTotals.personal.days;
+        const grandDays = Math.round((schoolTotals.sick.days + schoolTotals.personal.days) * 100) / 100;
 
         html += `<td class="summary-cell type-sick">${fmtTotal(schoolTotals.sick)}</td>`;
         html += `<td class="summary-cell type-personal">${fmtTotal(schoolTotals.personal)}</td>`;
@@ -390,14 +403,14 @@ const LeaveTable = (() => {
         const periodMonths = DataManager.getPeriodMonths();
         const lateArrivals = DataManager.getLateArrivals().filter(r => {
             if (r.teacherId !== teacherId) return false;
-            const parts = (r.date || '').split('/');
+            const parts = String(r.date || '').split('/');
             if (parts.length === 3) {
                 const m = parseInt(parts[1], 10);
                 let y = parseInt(parts[2], 10);
-                if (y < 2500) y += 543; // รองรับปี ค.ศ. แปลงเป็น พ.ศ. อัตโนมัติ
+                if (y < 2500) y += 543;
                 return periodMonths.some(p => p.month === m && p.year === y);
             }
-            return true; // Fallback if date is malformed
+            return false;
         });
         const lateCount = lateArrivals.length;
         if (lateCount > 0) {
@@ -546,7 +559,7 @@ const LeaveTable = (() => {
         const historyList = document.getElementById('leave-history-list');
 
         // Clear stack if opening a different cell
-        if (!currentEdit || currentEdit.teacherId !== teacherId || currentEdit.month !== month || currentEdit.type !== type) {
+        if (!currentEdit || currentEdit.teacherId !== teacherId || currentEdit.month !== month || currentEdit.year !== year || currentEdit.type !== type) {
             deletedRecordsStack = [];
         }
 
@@ -785,21 +798,25 @@ const LeaveTable = (() => {
         const gd = schoolTotals.sick.days + schoolTotals.personal.days;
         const fmtT = (t) => (t.times || t.days) ? t.times + '/' + t.days : '-';
 
+        html += '</tbody><tfoot>';
         html += `<tr class="footer-row"><td></td><td class="name">รวม (${teachers.length} คน)</td>`;
         const teacherIds = teachers.map(t => t.id);
+        const filteredAllRecords = DataManager.getLeaveRecords().filter(r => teacherIds.includes(r.teacherId));
         months.forEach(({ month, year }) => {
-            const key = `${month}-${year}`;
-            const records = DataManager.getLeaveRecords().filter(r => teacherIds.includes(r.teacherId));
             leaveTypes.forEach(lt => {
-                const filtered = records.filter(r => r.month === month && r.year === year && r.type === lt.key);
-                const times = filtered.reduce((s, r) => s + r.times, 0);
-                const days = filtered.reduce((s, r) => s + r.days, 0);
+                const filtered = filteredAllRecords.filter(r =>
+                    Number(r.month) === month &&
+                    DataManager.toBEYear(r.year) === year &&
+                    DataManager.normalizeLeaveType(r.type) === lt.key
+                );
+                const times = filtered.reduce((s, r) => s + (Number(r.times) || 0), 0);
+                const days = Math.round(filtered.reduce((s, r) => s + (Number(r.days) || 0), 0) * 100) / 100;
                 html += `<td>${(times || days) ? times + '/' + days : '-'}</td>`;
             });
         });
         html += `<td>${fmtT(schoolTotals.sick)}</td><td>${fmtT(schoolTotals.personal)}</td>`;
-        html += `<td>${gt || '-'}</td><td>${gd || '-'}</td><td></td>`;
-        html += '</tr></tbody></table></body></html>';
+        html += `<td>${gt || '-'}</td><td>${Math.round(gd * 100) / 100 || '-'}</td><td></td>`;
+        html += '</tr></tfoot></table></body></html>';
 
         const printWindow = window.open('', '_blank');
         if (printWindow) {

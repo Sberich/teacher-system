@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>ระบบบันทึกข้อมูลวันลาข้าราชการครู v1.2.1</title>
     <meta name="description" content="ระบบบันทึกและแสดงข้อมูลวันลาข้าราชการครู สำหรับสถานศึกษา">
     <link rel="icon" type="image/svg+xml"
@@ -18,7 +18,7 @@
     <!-- Flatpickr for Date Picker -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/airbnb.css">
-    <link rel="stylesheet" href="css/style.css?v=32.4">
+    <link rel="stylesheet" href="css/style.css?v=32.6">
 
     <!-- Web App Manifest (Android & iOS) -->
     <meta name="theme-color" content="#0f172a">
@@ -281,7 +281,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="css/crystal-dropdown.css?v=2.0">
+    <link rel="stylesheet" href="css/crystal-dropdown.css?v=2.1">
 </head>
 
 <body>
@@ -407,7 +407,7 @@
                         <input type="text" id="late-search" placeholder="ค้นหาชื่อครู...">
                     </div>
                     <div class="dropdown">
-                        <button class="btn-secondary dropdown-toggle" id="btn-export-menu" title="ส่งออกข้อมูล">
+                        <button class="btn-secondary dropdown-toggle" id="btn-late-export-menu" title="ส่งออกข้อมูล">
                             <span class="material-icons-round">ios_share</span>
                         </button>
                         <div class="dropdown-menu">
@@ -627,7 +627,7 @@
                     <label for="lr-reason">เนื่องจาก (สาเหตุ)</label>
                     <input type="text" id="lr-reason" placeholder="เช่น ป่วยเป็นไข้สูง" class="form-control">
                 </div>
-                <div class="form-row" style="margin-bottom: 16px;">
+                <div class="form-row" style="margin-bottom: 12px;">
                     <div class="form-group">
                         <label for="lr-start-date">ตั้งแต่วันที่</label>
                         <input type="text" id="lr-start-date" class="form-control" placeholder="เลือกวันที่" readonly>
@@ -635,6 +635,21 @@
                     <div class="form-group">
                         <label for="lr-end-date">ถึงวันที่</label>
                         <input type="text" id="lr-end-date" class="form-control" placeholder="เลือกวันที่" readonly>
+                    </div>
+                </div>
+                <div class="form-row" style="margin-bottom: 16px; align-items: end;">
+                    <div class="form-group">
+                        <label for="lr-day-period">ช่วงเวลาที่ลา</label>
+                        <select id="lr-day-period" class="form-control">
+                            <option value="full">เต็มวัน</option>
+                            <option value="morning">ครึ่งวันเช้า (0.5 วัน)</option>
+                            <option value="afternoon">ครึ่งวันบ่าย (0.5 วัน)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <div id="lr-days-preview" style="padding: 10px 14px; border-radius: var(--radius-sm); background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); font-size: 0.9rem; color: var(--text-secondary);">
+                            เลือกวันที่เพื่อคำนวณวันทำการ
+                        </div>
                     </div>
                 </div>
                 <div class="form-group" style="margin-bottom: 16px;">
@@ -917,31 +932,37 @@
         <div class="modal-content modal-sm">
             <div class="modal-header">
                 <h3>เข้าสู่ระบบผู้ดูแล</h3>
-                <button class="modal-close" data-close="auth-modal">
+                <button type="button" class="modal-close" data-close="auth-modal" aria-label="ปิดหน้าต่าง">
                     <span class="material-icons-round">close</span>
                 </button>
             </div>
-            <div class="modal-body">
-                <div class="form-group" style="position: relative;">
-                    <label for="auth-pin">รหัสผ่าน (PIN)</label>
-                    <!-- นำ inputmode="numeric" ออก และใส่ autocapitalize="none" เข้าไปแทน -->
-                    <input type="password" id="auth-pin" placeholder="****" autocapitalize="none" autocorrect="off"
-                        spellcheck="false" autocomplete="off"
-                        style="letter-spacing:4px;font-size:1.2rem;text-align:center; padding-right: 40px;">
-
-                    <button type="button" id="btn-toggle-pin"
-                        style="position: absolute; right: 5px; top: 32px; background: none; border: none; color: var(--text-secondary); cursor: pointer; padding: 8px;">
-                        <span class="material-icons-round" id="icon-toggle-pin"
-                            style="font-size: 20px;">visibility_off</span>
+            <form id="auth-login-form" novalidate>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="auth-pin">รหัสผ่าน (PIN)</label>
+                        <div class="pin-input-wrapper">
+                            <input type="password" id="auth-pin" placeholder="****" autocapitalize="none" autocorrect="off"
+                                spellcheck="false" autocomplete="off" enterkeyhint="go"
+                                style="letter-spacing:4px;font-size:1.2rem;text-align:center;padding-right:44px;width:100%;">
+                            <button type="button" id="btn-toggle-pin" class="btn-toggle-pin" aria-label="แสดงหรือซ่อนรหัสผ่าน">
+                                <span class="material-icons-round" id="icon-toggle-pin"
+                                    style="font-size: 20px;">visibility_off</span>
+                            </button>
+                        </div>
+                    </div>
+                    <label class="remember-login-label">
+                        <input type="checkbox" id="auth-remember">
+                        <span>จดจำการเข้าสู่ระบบบนเครื่องนี้ (สูงสุด 6 ชม.)</span>
+                    </label>
+                    <div id="auth-error-msg" class="auth-error-msg" style="display:none;" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" data-close="auth-modal">ยกเลิก</button>
+                    <button type="submit" class="btn-primary" id="btn-login-submit">
+                        <span class="material-icons-round">login</span> เข้าสู่ระบบ
                     </button>
                 </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-secondary" data-close="auth-modal">ยกเลิก</button>
-                <button class="btn-primary" id="btn-login-submit">
-                    <span class="material-icons-round">login</span> เข้าสู่ระบบ
-                </button>
-            </div>
+            </form>
         </div>
     </div>
 
@@ -1156,15 +1177,15 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/th.js"></script>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-    <script src="js/data.js?v=31.9"></script>
-    <script src="js/app.js?v=32.1"></script>
-    <script src="js/leave-request.js?v=31.8"></script>
-    <script src="js/late-arrival.js?v=32.4"></script>
-    <script src="js/table.js?v=32.4"></script>
-    <script src="js/dashboard.js?v=31.8"></script>
-    <script src="js/calendar.js?v=31.8"></script>
+    <script src="js/data.js?v=32.7"></script>
+    <script src="js/app.js?v=32.6"></script>
+    <script src="js/leave-request.js?v=32.7"></script>
+    <script src="js/late-arrival.js?v=32.7"></script>
+    <script src="js/table.js?v=32.7"></script>
+    <script src="js/dashboard.js?v=32.7"></script>
+    <script src="js/calendar.js?v=32.7"></script>
     <script src="js/teachers.js?v=31.8"></script>
-    <script src="js/settings.js?v=31.8"></script>
+    <script src="js/settings.js?v=32.7"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
@@ -1174,7 +1195,7 @@
             });
         }
     </script>
-    <script src="js/crystal-dropdown.js?v=2.0"></script>
+    <script src="js/crystal-dropdown.js?v=2.1"></script>
 </body>
 
 </html>

@@ -4,6 +4,11 @@
         so leaving them blank now means "keep the current password".)
    ============================================ */
 const Settings = (() => {
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
     function init() {
         // Rendered on navigate
     }
@@ -26,13 +31,13 @@ const Settings = (() => {
                 <div class="settings-form">
                     <div class="form-group admin-only">
                         <label for="setting-cloud-url">Google Apps Script Web App URL</label>
-                        <input type="text" id="setting-cloud-url" value="${DataManager.getCloudUrl()}" placeholder="https://script.google.com/macros/s/.../exec">
+                        <input type="text" id="setting-cloud-url" value="${escapeHtml(DataManager.getCloudUrl())}" placeholder="https://script.google.com/macros/s/.../exec">
                         <small class="form-hint">ใส่ URL เมื่อ Deploy Apps Script เสร็จสิ้น เพื่อเชื่อมต่อ Cloud และดึงข้อมูลข้ามอุปกรณ์ (เปลี่ยนแค่แอดมินคนเดียว)</small>
                     </div>
 
                     <div class="form-group admin-only" style="margin-top:12px;">
                         <label for="setting-liff-id">LINE LIFF ID (สำหรับบังคับยืนยันตัวตนตอนยื่นใบลา)</label>
-                        <input type="text" id="setting-liff-id" value="${settings.liffId || ''}" placeholder="1234567890-AbCdEfGh">
+                        <input type="text" id="setting-liff-id" value="${escapeHtml(settings.liffId || '')}" placeholder="1234567890-AbCdEfGh">
                         <small class="form-hint">ปล่อยว่างไว้หากยังไม่ต้องการใช้ระบบ LIFF (ครูจะต้องเลือกชื่อตัวเองจาก Dropdown แบบเดิม)</small>
                     </div>
 
@@ -50,19 +55,19 @@ const Settings = (() => {
                 <div class="settings-form">
                     <div class="form-group admin-only">
                         <label for="setting-school-name">ชื่อโรงเรียน</label>
-                        <input type="text" id="setting-school-name" value="${settings.schoolName || ''}" placeholder="เช่น โรงเรียนตัวอย่างวิทยา">
+                        <input type="text" id="setting-school-name" value="${escapeHtml(settings.schoolName || '')}" placeholder="เช่น โรงเรียนตัวอย่างวิทยา">
                     </div>
                     <div class="form-group admin-only" style="margin-top: 12px;">
                         <label for="setting-director-name">ชื่อผู้อำนวยการ</label>
-                        <input type="text" id="setting-director-name" value="${settings.directorName || ''}" placeholder="เช่น นายสมมติ ใจดี">
+                        <input type="text" id="setting-director-name" value="${escapeHtml(settings.directorName || '')}" placeholder="เช่น นายสมมติ ใจดี">
                     </div>
                     <div class="form-group admin-only" style="margin-top: 12px;">
                         <label for="setting-deputy-name">ชื่อรองผู้อำนวยการ</label>
-                        <input type="text" id="setting-deputy-name" value="${settings.deputyName || ''}" placeholder="เช่น นางสาวรองบริหาร ใจสู้">
+                        <input type="text" id="setting-deputy-name" value="${escapeHtml(settings.deputyName || '')}" placeholder="เช่น นางสาวรองบริหาร ใจสู้">
                     </div>
                     <div class="form-group admin-only" style="margin-top: 12px;">
                         <label for="setting-hr-name">ชื่อหัวหน้ากลุ่มบริหารงานบุคคล</label>
-                        <input type="text" id="setting-hr-name" value="${settings.hrName || ''}" placeholder="เช่น นายบุคคล รักงาน">
+                        <input type="text" id="setting-hr-name" value="${escapeHtml(settings.hrName || '')}" placeholder="เช่น นายบุคคล รักงาน">
                     </div>
                 </div>
             </div>
@@ -91,6 +96,12 @@ const Settings = (() => {
                             <div style="font-weight:600;margin-bottom:4px;">รอบปัจจุบัน (${months.length} เดือน)</div>
                             <div>${preview}</div>
                         </div>
+                    </div>
+
+                    <div class="form-group admin-only" style="margin-top:12px;">
+                        <label for="setting-holidays">วันหยุดราชการ / นักขัตฤกษ์ (ไม่นับเป็นวันลา)</label>
+                        <textarea id="setting-holidays" rows="2" placeholder="ระบุวันที่คั่นด้วยลูกน้ำ เช่น 5/12/2569, 10/12/2569 หรือ 2026-12-05">${escapeHtml(settings.holidays || '')}</textarea>
+                        <small class="form-hint">รองรับรูปแบบ ว/ด/พ.ศ. หรือ YYYY-MM-DD ระบบจะหักออกจากการคำนวณวันลาอัตโนมัติ (นอกเหนือจากวันเสาร์-อาทิตย์)</small>
                     </div>
 
                     <div class="form-group admin-only" style="margin-top:12px;">
@@ -185,8 +196,22 @@ const Settings = (() => {
                     try {
                         const result = await DataManager.setLeaveNotifyEnabled(true);
                         if (result.status === 'success') {
-                            const sent = result.detail ? result.detail.sent : 0;
-                            App.showToast(`ส่งแจ้งเตือน LINE สำเร็จทั้งหมด ${sent} รายการ`, 'success');
+                            const d = result.detail || {};
+                            const sent = d.sent || 0;
+                            const skipped = d.skippedNoLine || 0;
+                            const failed = d.failed || 0;
+                            if (d.quotaExceeded) {
+                                App.showToast(`โควต้า LINE เต็ม! ส่งได้ ${sent} คน, ค้าง/ล้มเหลว ${failed} คน`, 'warning');
+                            } else if (failed > 0) {
+                                App.showToast(`ส่งสำเร็จ ${sent} คน, ไม่สำเร็จ ${failed} คน, ยังไม่ผูก LINE ${skipped} คน`, 'warning');
+                            } else if (sent === 0 && skipped > 0) {
+                                App.showToast(`ไม่มีรายการที่ส่งได้ (ยังไม่ผูก LINE ${skipped} คน)`, 'info');
+                            } else if (sent === 0) {
+                                App.showToast('ไม่มีรายการลาค้างแจ้งเตือนในขณะนี้', 'info');
+                            } else {
+                                const skipNote = skipped > 0 ? ` (ข้ามยังไม่ผูก LINE ${skipped} คน)` : '';
+                                App.showToast(`ส่งแจ้งเตือน LINE สำเร็จ ${sent} คน${skipNote}`, 'success');
+                            }
                         } else {
                             App.showToast('เกิดข้อผิดพลาด: ' + (result.message || 'ไม่สามารถติดต่อเซิร์ฟเวอร์ได้'), 'error');
                         }
@@ -198,7 +223,6 @@ const Settings = (() => {
                         btnSendLine.style.cursor = 'pointer';
                         if (icon) icon.textContent = 'send';
                         if (text) text.textContent = 'ส่งแจ้งเตือน LINE ทันที';
-                        DataManager.updateSettings({ lineNotifyEnabled: 'false' });
                     }
                 });
             });
@@ -254,7 +278,7 @@ const Settings = (() => {
         }
     }
 
-    function saveSettings() {
+    async function saveSettings() {
         const startMonth = parseInt(document.getElementById('setting-start-month').value);
         const endMonth = parseInt(document.getElementById('setting-end-month').value);
         const fiscalYear = parseInt(document.getElementById('setting-year').value);
@@ -270,6 +294,8 @@ const Settings = (() => {
         const cloudUrl = cloudUrlEl ? cloudUrlEl.value.trim() : DataManager.getCloudUrl();
         const liffIdEl = document.getElementById('setting-liff-id');
         const liffId = liffIdEl ? liffIdEl.value.trim() : '';
+        const holidaysEl = document.getElementById('setting-holidays');
+        const holidays = holidaysEl ? holidaysEl.value.trim() : '';
 
         const count = calcMonthCount(startMonth, endMonth);
         if (count > 6) {
@@ -285,13 +311,24 @@ const Settings = (() => {
         // PIN fields are optional now: the server never echoes the current PIN back to the
         // browser, so an empty field here means "leave the existing password untouched"
         // (Code-api.js already keeps the old PIN server-side whenever it isn't included).
-        const patch = { startMonth, endMonth, fiscalYear, schoolName, directorName, deputyName, hrName, liffId };
+        const patch = { startMonth, endMonth, fiscalYear, schoolName, directorName, deputyName, hrName, liffId, holidays };
         if (adminPin) patch.adminPin = adminPin;
         if (lateAdminPin) patch.lateAdminPin = lateAdminPin;
 
         DataManager.setCloudUrl(cloudUrl);
         DataManager.updateSettings(patch);
-        App.showToast('บันทึกการตั้งค่าเรียบร้อย');
+
+        if ((adminPin || lateAdminPin) && DataManager.getCloudUrl()) {
+            App.showToast('กำลังบันทึกรหัสผ่านใหม่ขึ้น Cloud...', 'info');
+            const synced = await DataManager.forceSyncToCloud();
+            if (synced) {
+                App.showToast('บันทึกการตั้งค่าและอัปเดตรหัสผ่านใหม่เรียบร้อย', 'success');
+            } else {
+                App.showToast('อัปเดตรหัสผ่านขึ้น Cloud ไม่สำเร็จ กรุณาลองกดซิงค์อีกครั้ง', 'error');
+            }
+        } else {
+            App.showToast('บันทึกการตั้งค่าเรียบร้อย');
+        }
 
         // Always clear the PIN inputs after saving so a typed-in new PIN never lingers on screen
         if (adminPinEl) adminPinEl.value = '';
