@@ -52,6 +52,12 @@
 .crystal-dropdown-wrapper.open .crystal-arrow {
     transform: rotate(180deg);
 }
+.crystal-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
 .crystal-text.placeholder {
     color: var(--text-muted);
 }
@@ -128,6 +134,11 @@
     transition: all 0.2s ease;
     color: var(--text);
     font-size: 0.95rem;
+}
+.crystal-option.disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    pointer-events: none;
 }
 .crystal-option:hover {
     background: rgba(59, 130, 246, 0.1);

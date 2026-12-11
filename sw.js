@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tla-cache-v188';
+const CACHE_NAME = 'tla-cache-v189';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

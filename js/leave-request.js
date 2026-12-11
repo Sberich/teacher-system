@@ -109,12 +109,15 @@ const LeaveRequest = (() => {
         const s = startEl.value;
         const e = endEl.value;
         if (!s || !e) {
-            previewEl.textContent = 'เลือกวันที่เพื่อคำนวณวันทำการ';
+            previewEl.textContent = 'รอเลือกวันที่...';
             return;
         }
 
         if (periodEl && s !== e && periodEl.value !== 'full') {
             periodEl.value = 'full';
+            if (typeof periodEl.dispatchEvent === 'function' && typeof Event === 'function') {
+                periodEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
         }
         if (periodEl) {
             const isSingleDay = s === e;
@@ -125,11 +128,11 @@ const LeaveRequest = (() => {
 
         const res = calcWorkdays(s, e, periodEl ? periodEl.value : 'full');
         if (!res.valid) {
-            previewEl.textContent = 'วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่มต้น';
+            previewEl.textContent = 'วันที่สิ้นสุดไม่ถูกต้อง';
         } else if (res.days === 0) {
-            previewEl.textContent = 'ตรงกับวันหยุดทั้งหมด (0 วันทำการ)';
+            previewEl.textContent = 'ตรงกับวันหยุดทั้งหมด';
         } else {
-            previewEl.innerHTML = `นับเป็นวันลา <strong style="color:var(--primary);">${res.days}</strong> วันทำการ`;
+            previewEl.innerHTML = `รวม <strong style="color:var(--primary);">${res.days}</strong> วันทำการ`;
         }
     }
 
@@ -342,7 +345,13 @@ const LeaveRequest = (() => {
         // Clear form
         if (document.getElementById('lr-reason')) document.getElementById('lr-reason').value = '';
         if (document.getElementById('lr-contact')) document.getElementById('lr-contact').value = '';
-        if (document.getElementById('lr-day-period')) document.getElementById('lr-day-period').value = 'full';
+        if (document.getElementById('lr-day-period')) {
+            const dp = document.getElementById('lr-day-period');
+            dp.value = 'full';
+            if (typeof dp.dispatchEvent === 'function' && typeof Event === 'function') {
+                dp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
         if (datePickerStart) datePickerStart.clear();
         if (datePickerEnd) datePickerEnd.clear();
         updateDaysPreview();

@@ -91,10 +91,12 @@
         item.dataset.value = option.value;
         item.innerText = option.innerText;
         if (option.selected) item.classList.add('selected');
+        if (option.disabled) item.classList.add('disabled');
         if (groupTitle) item._groupTitle = groupTitle;
         
         item.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (option.disabled || item.classList.contains('disabled')) return;
             this.select.value = option.value;
             this.select.dispatchEvent(new Event('change', { bubbles: true }));
             this.close();
@@ -160,7 +162,7 @@
 }
 
 window.initCrystalDropdowns = function() {
-    const selects = document.querySelectorAll('#lr-teacher, #lr-type');
+    const selects = document.querySelectorAll('#lr-teacher, #lr-type, #lr-day-period');
     selects.forEach(select => {
         if (!select.dataset.crystalized) {
             new CrystalDropdown(select);
