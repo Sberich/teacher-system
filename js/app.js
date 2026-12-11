@@ -308,9 +308,11 @@ const App = (() => {
             togglePinBtn.addEventListener('click', () => {
                 if (pinInput.type === 'password') {
                     pinInput.type = 'text';
+                    pinInput.classList.add('pin-visible');
                     togglePinIcon.textContent = 'visibility';
                 } else {
                     pinInput.type = 'password';
+                    pinInput.classList.remove('pin-visible');
                     togglePinIcon.textContent = 'visibility_off';
                 }
             });
@@ -344,6 +346,7 @@ const App = (() => {
             } else {
                 pinInput.value = '';
                 pinInput.type = 'password';
+                pinInput.classList.remove('pin-visible');
                 if (togglePinIcon) togglePinIcon.textContent = 'visibility_off';
                 clearAuthError();
                 showModal('auth-modal');
@@ -357,7 +360,7 @@ const App = (() => {
             if (e) e.preventDefault();
             clearAuthError();
 
-            const pin = pinInput.value.trim();
+            const pin = pinInput.value.replace(/[\s\u200B-\u200D\uFEFF\u00A0]+/g, '');
             if (!pin) {
                 showAuthError('กรุณากรอกรหัสผ่าน (PIN)');
                 showToast('กรุณากรอกรหัสผ่าน', 'warning');
@@ -392,7 +395,7 @@ const App = (() => {
                 showAuthError(errMsg);
                 showToast(errMsg, 'error');
                 if (res && res.reason === 'invalid_pin') {
-                    pinInput.value = '';
+                    pinInput.select();
                 }
                 pinInput.focus({ preventScroll: true });
             }

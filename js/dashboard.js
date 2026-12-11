@@ -61,29 +61,33 @@ const Dashboard = (() => {
             <div class="stat-card card-total">
                 <div class="stat-icon"><span class="material-icons-round">people</span></div>
                 <div class="stat-info">
-                    <div class="stat-value">${teachers.length}</div>
                     <div class="stat-label">จำนวนครูทั้งหมด</div>
+                    <div class="stat-value">${teachers.length}<span class="stat-unit">คน</span></div>
+                    <div class="stat-sub">บุคลากรในระบบ</div>
                 </div>
             </div>
             <div class="stat-card card-all">
                 <div class="stat-icon"><span class="material-icons-round">summarize</span></div>
                 <div class="stat-info">
-                    <div class="stat-value">${timesAll}<small style="font-size:0.65em;color:var(--text-secondary);"> ครั้ง</small> / ${totalAll}<small style="font-size:0.65em;color:var(--text-secondary);"> วัน</small></div>
                     <div class="stat-label">รวมทุกประเภท</div>
+                    <div class="stat-value">${totalAll}<span class="stat-unit">วัน</span></div>
+                    <div class="stat-sub">${timesAll} ครั้ง</div>
                 </div>
             </div>
             <div class="stat-card card-sick">
                 <div class="stat-icon"><span class="material-icons-round">local_hospital</span></div>
                 <div class="stat-info">
-                    <div class="stat-value">${timesSick}<small style="font-size:0.65em;color:var(--text-secondary);"> ครั้ง</small> / ${totalSick}<small style="font-size:0.65em;color:var(--text-secondary);"> วัน</small></div>
                     <div class="stat-label">ลาป่วย</div>
+                    <div class="stat-value">${totalSick}<span class="stat-unit">วัน</span></div>
+                    <div class="stat-sub">${timesSick} ครั้ง</div>
                 </div>
             </div>
             <div class="stat-card card-personal">
                 <div class="stat-icon"><span class="material-icons-round">event_note</span></div>
                 <div class="stat-info">
-                    <div class="stat-value">${timesPersonal}<small style="font-size:0.65em;color:var(--text-secondary);"> ครั้ง</small> / ${totalPersonal}<small style="font-size:0.65em;color:var(--text-secondary);"> วัน</small></div>
                     <div class="stat-label">ลากิจส่วนตัว</div>
+                    <div class="stat-value">${totalPersonal}<span class="stat-unit">วัน</span></div>
+                    <div class="stat-sub">${timesPersonal} ครั้ง</div>
                 </div>
             </div>
         `;
@@ -111,8 +115,9 @@ const Dashboard = (() => {
         if (monthlyChart) monthlyChart.destroy();
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const textColor = isDark ? '#e2e8f0' : '#334155';
-        const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const mutedColor = isDark ? '#94a3b8' : '#64748b';
+        const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
 
         monthlyChart = new Chart(canvas, {
             type: 'bar',
@@ -122,60 +127,82 @@ const Dashboard = (() => {
                     {
                         label: 'ลาป่วย (วัน)',
                         data: sickData,
-                        backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                        backgroundColor: 'rgba(239, 68, 68, 0.85)',
                         borderColor: 'rgba(239, 68, 68, 1)',
-                        borderWidth: 1,
-                        borderRadius: 6
+                        borderWidth: 0,
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        maxBarThickness: 26
                     },
                     {
                         label: 'ลากิจ (วัน)',
                         data: personalData,
-                        backgroundColor: 'rgba(245, 158, 11, 0.8)',
+                        backgroundColor: 'rgba(245, 158, 11, 0.85)',
                         borderColor: 'rgba(245, 158, 11, 1)',
-                        borderWidth: 1,
-                        borderRadius: 6
+                        borderWidth: 0,
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        maxBarThickness: 26
                     }
                 ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: {
+                    padding: { top: 8, right: 6, left: 2, bottom: 2 }
+                },
                 plugins: {
                     legend: {
+                        position: 'top',
+                        align: 'end',
                         labels: {
                             color: textColor,
-                            font: { family: "'Prompt', sans-serif", size: 13 },
-                            padding: 16
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            font: { family: "'Prompt', sans-serif", size: 12, weight: '500' },
+                            padding: 14
                         }
                     },
                     tooltip: {
-                        titleFont: { family: "'Prompt', sans-serif" },
-                        bodyFont: { family: "'Prompt', sans-serif" }
+                        titleFont: { family: "'Prompt', sans-serif", weight: '600' },
+                        bodyFont: { family: "'Prompt', sans-serif" },
+                        padding: 10,
+                        cornerRadius: 8
                     },
-                    datalabels: { display: true, color: textColor,
-                        font: { family: "'Prompt', sans-serif", size: 11, weight: 'bold' },
+                    datalabels: {
+                        display: true,
+                        color: textColor,
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 2,
+                        clamp: true,
+                        font: { family: "'Prompt', sans-serif", size: 11, weight: '600' },
                         formatter: (val) => val > 0 ? val : ''
                     }
                 },
                 scales: {
                     x: {
-                        ticks: { 
-                            color: textColor, 
-                            font: { family: "'Prompt', sans-serif" },
-                            maxRotation: 45,
-                            minRotation: 45
+                        ticks: {
+                            color: mutedColor,
+                            font: { family: "'Prompt', sans-serif", size: 11 },
+                            maxRotation: 35,
+                            minRotation: 0,
+                            autoSkip: false
                         },
-                        grid: { 
-                            display: true,
-                            drawOnChartArea: false,
-                            drawTicks: true,
-                            color: gridColor
-                        }
+                        grid: { display: false },
+                        border: { color: gridColor }
                     },
                     y: {
                         beginAtZero: true,
-                        ticks: { color: textColor, stepSize: 1, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false },
+                        grace: '20%',
+                        ticks: {
+                            color: mutedColor,
+                            precision: 0,
+                            maxTicksLimit: 6,
+                            font: { family: "'Prompt', sans-serif", size: 11 }
+                        },
+                        grid: { color: gridColor },
                         border: { display: false }
                     }
                 }
@@ -211,8 +238,9 @@ const Dashboard = (() => {
         if (sectionChart) sectionChart.destroy();
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const textColor = isDark ? '#e2e8f0' : '#334155';
-        const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const mutedColor = isDark ? '#94a3b8' : '#64748b';
+        const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
 
         sectionChart = new Chart(canvas, {
             type: 'bar',
@@ -222,61 +250,82 @@ const Dashboard = (() => {
                     {
                         label: 'ลาป่วย (วัน)',
                         data: sickData,
-                        backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                        backgroundColor: 'rgba(239, 68, 68, 0.85)',
                         borderColor: 'rgba(239, 68, 68, 1)',
-                        borderWidth: 1,
-                        borderRadius: 6
+                        borderWidth: 0,
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        maxBarThickness: 24
                     },
                     {
                         label: 'ลากิจ (วัน)',
                         data: personalData,
-                        backgroundColor: 'rgba(245, 158, 11, 0.8)',
+                        backgroundColor: 'rgba(245, 158, 11, 0.85)',
                         borderColor: 'rgba(245, 158, 11, 1)',
-                        borderWidth: 1,
-                        borderRadius: 6
+                        borderWidth: 0,
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        maxBarThickness: 24
                     }
                 ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: {
+                    padding: { top: 8, right: 8, left: 6, bottom: 2 }
+                },
                 plugins: {
                     legend: {
+                        position: 'top',
+                        align: 'end',
                         labels: {
                             color: textColor,
-                            font: { family: "'Prompt', sans-serif", size: 13 },
-                            padding: 16
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            font: { family: "'Prompt', sans-serif", size: 12, weight: '500' },
+                            padding: 14
                         }
                     },
                     tooltip: {
-                        titleFont: { family: "'Prompt', sans-serif" },
-                        bodyFont: { family: "'Prompt', sans-serif" }
+                        titleFont: { family: "'Prompt', sans-serif", weight: '600' },
+                        bodyFont: { family: "'Prompt', sans-serif" },
+                        padding: 10,
+                        cornerRadius: 8
                     },
-                    datalabels: { display: true, color: textColor,
-                        font: { family: "'Prompt', sans-serif", size: 11, weight: 'bold' },
+                    datalabels: {
+                        display: true,
+                        color: textColor,
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 2,
+                        clamp: true,
+                        font: { family: "'Prompt', sans-serif", size: 11, weight: '600' },
                         formatter: (val) => val > 0 ? val : ''
                     }
                 },
                 scales: {
                     x: {
-                        ticks: { 
-                            color: textColor, 
-                            font: { family: "'Prompt', sans-serif" },
-                            maxRotation: 45,
-                            minRotation: 45
+                        ticks: {
+                            color: mutedColor,
+                            font: { family: "'Prompt', sans-serif", size: 11 },
+                            maxRotation: 40,
+                            minRotation: 30,
+                            autoSkip: false
                         },
-                        grid: { 
-                            display: true,
-                            drawOnChartArea: false,
-                            drawTicks: true,
-                            color: gridColor
-                        }
+                        grid: { display: false },
+                        border: { color: gridColor }
                     },
                     y: {
                         beginAtZero: true,
-                        grace: '15%',
-                        ticks: { color: textColor, stepSize: 1, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false },
+                        grace: '20%',
+                        ticks: {
+                            color: mutedColor,
+                            precision: 0,
+                            maxTicksLimit: 6,
+                            font: { family: "'Prompt', sans-serif", size: 11 }
+                        },
+                        grid: { color: gridColor },
                         border: { display: false }
                     }
                 }
@@ -394,25 +443,41 @@ const Dashboard = (() => {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '70%',
+                cutout: '66%',
+                layout: {
+                    padding: { top: 4, bottom: 4 }
+                },
                 plugins: {
                     legend: {
                         position: 'bottom',
                         labels: {
                             color: textColor,
-                            font: { family: "'Prompt', sans-serif", size: 13 },
-                            padding: 20
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            font: { family: "'Prompt', sans-serif", size: 12, weight: '500' },
+                            padding: 16
                         }
                     },
                     tooltip: {
                         enabled: hasData,
-                        titleFont: { family: "'Prompt', sans-serif" },
+                        titleFont: { family: "'Prompt', sans-serif", weight: '600' },
                         bodyFont: { family: "'Prompt', sans-serif" },
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
                             label: (ctx) => `${ctx.label}: ${ctx.parsed} คน`
                         }
                     },
-                    datalabels: { display: hasData, formatter: (val) => val + ' คน', anchor: 'center', align: 'center', color: '#ffffff' }
+                    datalabels: {
+                        display: hasData,
+                        formatter: (val) => val + ' คน',
+                        anchor: 'center',
+                        align: 'center',
+                        color: '#ffffff',
+                        font: { family: "'Prompt', sans-serif", size: 12, weight: '600' }
+                    }
                 }
             }
         });
@@ -438,8 +503,9 @@ const Dashboard = (() => {
         if (titleChart) titleChart.destroy();
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const textColor = isDark ? '#e2e8f0' : '#334155';
-        const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const mutedColor = isDark ? '#94a3b8' : '#64748b';
+        const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
 
         const labels = [];
         const data = [];
@@ -460,20 +526,37 @@ const Dashboard = (() => {
                     {
                         label: 'จำนวนบุคลากร (คน)',
                         data: data,
-                        backgroundColor: 'rgba(16, 185, 129, 0.8)',
+                        backgroundColor: 'rgba(16, 185, 129, 0.85)',
                         borderColor: 'rgba(16, 185, 129, 1)',
-                        borderWidth: 1,
-                        borderRadius: 6
+                        borderWidth: 0,
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        maxBarThickness: 28
                     }
                 ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: {
+                    padding: { top: 16, right: 8, left: 10, bottom: 2 }
+                },
                 plugins: {
-                    legend: { display: false }, datalabels: { display: true, color: textColor }, tooltip: {
-                        titleFont: { family: "'Prompt', sans-serif" },
+                    legend: { display: false },
+                    datalabels: {
+                        display: true,
+                        color: textColor,
+                        anchor: 'end',
+                        align: 'top',
+                        offset: 2,
+                        clamp: true,
+                        font: { family: "'Prompt', sans-serif", size: 11, weight: '600' },
+                        formatter: (val) => val > 0 ? val : ''
+                    },
+                    tooltip: {
+                        titleFont: { family: "'Prompt', sans-serif", weight: '600' },
                         bodyFont: { family: "'Prompt', sans-serif" },
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
                             label: (ctx) => ` ${ctx.parsed.y} คน`
                         }
@@ -481,19 +564,30 @@ const Dashboard = (() => {
                 },
                 scales: {
                     x: {
-                        ticks: { color: textColor, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false }
+                        ticks: {
+                            color: mutedColor,
+                            font: { family: "'Prompt', sans-serif", size: 11 },
+                            maxRotation: 40,
+                            minRotation: 30,
+                            autoSkip: false
+                        },
+                        grid: { display: false },
+                        border: { color: gridColor }
                     },
                     y: {
                         beginAtZero: true,
-                        grace: '15%',
-                        ticks: { color: textColor, stepSize: 1, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false },
+                        grace: '20%',
+                        ticks: {
+                            color: mutedColor,
+                            precision: 0,
+                            maxTicksLimit: 6,
+                            font: { family: "'Prompt', sans-serif", size: 11 }
+                        },
+                        grid: { color: gridColor },
                         border: { display: false }
                     }
                 }
-            },
-            plugins: [ChartDataLabels]
+            }
         });
     }
 
@@ -538,8 +632,9 @@ const Dashboard = (() => {
         if (positionChart) positionChart.destroy();
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const textColor = isDark ? '#e2e8f0' : '#334155';
-        const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const mutedColor = isDark ? '#94a3b8' : '#64748b';
+        const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)';
 
         const labels = posOrder;
         const maleData = posOrder.map(p => counts[p]['ชาย']);
@@ -551,31 +646,31 @@ const Dashboard = (() => {
             {
                 label: 'ชาย',
                 data: maleData,
-                backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                backgroundColor: 'rgba(59, 130, 246, 0.85)',
                 borderColor: 'rgba(59, 130, 246, 1)',
-                borderWidth: 1,
-                borderRadius: 4,
-                maxBarThickness: 30
+                borderWidth: 0,
+                borderRadius: { topLeft: 5, topRight: 5 },
+                maxBarThickness: 22
             },
             {
                 label: 'หญิง',
                 data: femaleData,
-                backgroundColor: 'rgba(236, 72, 153, 0.8)',
+                backgroundColor: 'rgba(236, 72, 153, 0.85)',
                 borderColor: 'rgba(236, 72, 153, 1)',
-                borderWidth: 1,
-                borderRadius: 4,
-                maxBarThickness: 30
+                borderWidth: 0,
+                borderRadius: { topLeft: 5, topRight: 5 },
+                maxBarThickness: 22
             }
         ];
         if (hasUnspec) {
             datasets.push({
                 label: 'ไม่ระบุ',
                 data: unspecData,
-                backgroundColor: 'rgba(156, 163, 175, 0.8)',
-                borderColor: 'rgba(156, 163, 175, 1)',
-                borderWidth: 1,
-                borderRadius: 4,
-                maxBarThickness: 30
+                backgroundColor: 'rgba(148, 163, 184, 0.85)',
+                borderColor: 'rgba(148, 163, 184, 1)',
+                borderWidth: 0,
+                borderRadius: { topLeft: 5, topRight: 5 },
+                maxBarThickness: 22
             });
         }
 
@@ -588,14 +683,27 @@ const Dashboard = (() => {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                layout: {
+                    padding: { top: 16, right: 8, left: 6, bottom: 2 }
+                },
                 plugins: {
                     legend: {
                         position: 'bottom',
-                        labels: { color: textColor, font: { family: "'Prompt', sans-serif" } }
+                        labels: {
+                            color: textColor,
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            boxWidth: 8,
+                            boxHeight: 8,
+                            font: { family: "'Prompt', sans-serif", size: 12, weight: '500' },
+                            padding: 14
+                        }
                     },
                     tooltip: {
-                        titleFont: { family: "'Prompt', sans-serif" },
+                        titleFont: { family: "'Prompt', sans-serif", weight: '600' },
                         bodyFont: { family: "'Prompt', sans-serif" },
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
                             label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y} คน`
                         }
@@ -606,19 +714,33 @@ const Dashboard = (() => {
                         formatter: (val) => val > 0 ? val : '',
                         anchor: 'end',
                         align: 'top',
-                        offset: 0
+                        offset: 2,
+                        clamp: true,
+                        font: { family: "'Prompt', sans-serif", size: 11, weight: '600' }
                     }
                 },
                 scales: {
                     x: {
-                        ticks: { color: textColor, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false }
+                        ticks: {
+                            color: mutedColor,
+                            font: { family: "'Prompt', sans-serif", size: 11 },
+                            maxRotation: 40,
+                            minRotation: 30,
+                            autoSkip: false
+                        },
+                        grid: { display: false },
+                        border: { color: gridColor }
                     },
                     y: {
                         beginAtZero: true,
-                        grace: '15%',
-                        ticks: { color: textColor, stepSize: 1, font: { family: "'Prompt', sans-serif" } },
-                        grid: { display: false },
+                        grace: '20%',
+                        ticks: {
+                            color: mutedColor,
+                            precision: 0,
+                            maxTicksLimit: 6,
+                            font: { family: "'Prompt', sans-serif", size: 11 }
+                        },
+                        grid: { color: gridColor },
                         border: { display: false }
                     }
                 }

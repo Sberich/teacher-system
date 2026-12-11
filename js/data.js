@@ -364,55 +364,79 @@ const DataManager = (() => {
 
     // Returns { ok: true, role } or { ok: false, reason, message }
     async function login(pin, rememberMe = false) {
+        const cleanPin = String(pin || '').replace(/[\s\u200B-\u200D\uFEFF\u00A0]+/g, '');
         const url = getCloudUrl();
 
         if (!url) {
             const settings = getSettings();
-            const correctPin = settings.adminPin ? String(settings.adminPin) : '1234';
-            const latePin = settings.lateAdminPin ? String(settings.lateAdminPin) : '4321';
+            const correctPin = settings.adminPin ? String(settings.adminPin).trim() : '1234';
+            const latePin = settings.lateAdminPin ? String(settings.lateAdminPin).trim() : '4321';
 
-            if (String(pin) === correctPin) {
+            if (cleanPin === correctPin) {
                 saveSessionState('super_admin', '', rememberMe);
                 return { ok: true, role: 'super_admin' };
-            } else if (String(pin) === latePin) {
+            } else if (cleanPin === latePin) {
                 saveSessionState('late_admin', '', rememberMe);
                 return { ok: true, role: 'late_admin' };
             }
             return { ok: false, reason: 'invalid_pin', message: 'รหัสผ่าน (PIN) ไม่ถูกต้อง' };
         }
 
-        let timeoutId = null;
-        try {
-            const controller = new AbortController();
-            timeoutId = setTimeout(() => controller.abort(), 20000);
+        const attemptLogin = async (targetUrl) => {
+            let timeoutId = null;
+            try {
+                const controller = new AbortController();
+                timeoutId = setTimeout(() => controller.abort(), 20000);
 
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: 'login', pin: pin }),
-                signal: controller.signal
-            });
+                const response = await fetch(targetUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'login', pin: cleanPin }),
+                    signal: controller.signal
+                });
 
-            if (!response.ok) {
-                return { ok: false, reason: 'server_error', message: `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${response.status})` };
+                if (!response.ok) {
+                    return { ok: false, reason: 'server_error', message: `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${response.status})` };
+                }
+                const result = await response.json();
+
+                if (result.status === 'success' && result.token) {
+                    return { ok: true, role: result.role, token: result.token };
+                }
+                if (result.status === 'error' && result.message === 'Invalid PIN') {
+                    return { ok: false, reason: 'invalid_pin', message: 'รหัสผ่าน (PIN) ไม่ถูกต้อง' };
+                }
+                return {
+                    ok: false,
+                    reason: 'server_error',
+                    message: `เซิร์ฟเวอร์ตอบกลับผิดปกติ (${result.message || 'ไม่พบ Token'})`
+                };
+            } catch (error) {
+                console.error('Login request failed:', error);
+                if (error && error.name === 'AbortError') {
+                    return { ok: false, reason: 'timeout', message: 'การเชื่อมต่อใช้เวลานานเกินกำหนด (Timeout) กรุณาลองใหม่อีกครั้ง' };
+                }
+                return { ok: false, reason: 'network', message: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาตรวจสอบอินเทอร์เน็ต' };
+            } finally {
+                if (timeoutId) clearTimeout(timeoutId);
             }
-            const result = await response.json();
+        };
 
-            if (result.status === 'success' && result.token) {
-                saveSessionState(result.role, result.token, rememberMe);
-                return { ok: true, role: result.role };
+        let res = await attemptLogin(url);
+        // Self-heal stale localStorage tla_cloudUrl if it differs from canonical window.API_URL
+        if (!res.ok && window.API_URL && url !== window.API_URL) {
+            const fallbackRes = await attemptLogin(window.API_URL);
+            if (fallbackRes.ok) {
+                setCloudUrl(window.API_URL);
+                res = fallbackRes;
             }
-
-            return { ok: false, reason: 'invalid_pin', message: 'รหัสผ่าน (PIN) ไม่ถูกต้อง' };
-        } catch (error) {
-            console.error('Login request failed:', error);
-            if (error && error.name === 'AbortError') {
-                return { ok: false, reason: 'timeout', message: 'การเชื่อมต่อใช้เวลานานเกินกำหนด (Timeout) กรุณาลองใหม่อีกครั้ง' };
-            }
-            return { ok: false, reason: 'network', message: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาตรวจสอบอินเทอร์เน็ต' };
-        } finally {
-            if (timeoutId) clearTimeout(timeoutId);
         }
+
+        if (res.ok && res.token) {
+            saveSessionState(res.role, res.token, rememberMe);
+            return { ok: true, role: res.role };
+        }
+        return { ok: false, reason: res.reason, message: res.message };
     }
 
     // Re-check the admin PIN without disturbing the current session (used for
