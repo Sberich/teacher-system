@@ -270,9 +270,7 @@ body {
     position: fixed;
     inset: 0;
     background: var(--bg-modal-overlay);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    z-index: 110;
+    z-index: 95;
     opacity: 0;
     transition: opacity var(--transition);
 }
@@ -2081,19 +2079,19 @@ th.type-days {
     }
 
     #app-header {
-        z-index: auto;
+        z-index: 100;
         padding: env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
         gap: 6px;
     }
 
     #app-header::before {
-        z-index: 99;
+        z-index: -1;
     }
 
     .header-left,
     .header-right {
         position: relative;
-        z-index: 100;
+        z-index: 1;
     }
 
     .header-left {
