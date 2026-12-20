@@ -179,8 +179,39 @@ const LeaveTable = (() => {
         });
     }
 
+    function updatePendingBadge() {
+        const badge = document.getElementById('pending-requests-badge');
+        const textEl = document.getElementById('pending-requests-badge-text');
+        if (!badge || !textEl) return;
+
+        if (!App.isAdmin()) {
+            badge.style.display = 'none';
+            return;
+        }
+
+        const reqs = (typeof DataManager.getLeaveRequests === 'function') ? DataManager.getLeaveRequests() : [];
+        const pendingCount = reqs.filter(r => r && r.status === 'pending').length;
+
+        if (pendingCount > 0) {
+            textEl.textContent = `คำขอลารออนุมัติ: ${pendingCount} รายการ`;
+            badge.classList.remove('is-empty');
+        } else {
+            textEl.textContent = 'ไม่มีคำขอลารออนุมัติ';
+            badge.classList.add('is-empty');
+        }
+        badge.style.display = 'inline-flex';
+
+        if (!badge.dataset.bound) {
+            badge.addEventListener('click', () => {
+                if (typeof App.navigate === 'function') App.navigate('manage-requests');
+            });
+            badge.dataset.bound = 'true';
+        }
+    }
+
     function render() {
         hideCustomTooltip();
+        updatePendingBadge();
         const container = document.getElementById('leave-table-container');
         const sectionSelect = document.getElementById('table-section-filter');
         const months = DataManager.getPeriodMonths();
