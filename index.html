@@ -18,7 +18,7 @@
     <!-- Flatpickr for Date Picker -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/airbnb.css">
-    <link rel="stylesheet" href="css/style.css?v=33.0">
+    <link rel="stylesheet" href="css/style.css?v=33.1">
 
     <!-- Web App Manifest (Android & iOS) -->
     <meta name="theme-color" content="#0f172a">
@@ -26,7 +26,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="ระบบวันลา">
-    <link rel="apple-touch-icon" href="icon-app.png">
+    <link rel="apple-touch-icon" href="logo.png">
 
 
     <style>
@@ -450,13 +450,18 @@
         <!-- Page: Table -->
         <section id="page-table" class="page active">
             <div class="page-header">
-                <div style="display:flex; align-items:center; gap:12px;">
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                     <div
-                        style="width:40px;height:40px;background:rgba(59, 130, 246, 0.15);border-radius:10px;display:flex;align-items:center;justify-content:center;">
+                        style="width:40px;height:40px;background:rgba(59, 130, 246, 0.15);border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
                         <span class="material-icons-round"
                             style="color:var(--primary);font-size:24px;">date_range</span>
                     </div>
                     <h2 style="font-size:1.4rem;font-weight:700;margin:0;">ตารางบันทึกวันลา</h2>
+                    <button type="button" id="pending-requests-badge" class="pending-requests-badge admin-only"
+                        style="display:none;" title="คลิกเพื่อไปหน้าจัดการคำขอลา">
+                        <span class="material-icons-round" style="font-size:16px;">hourglass_top</span>
+                        <span id="pending-requests-badge-text">คำขอลารออนุมัติ: 0 รายการ</span>
+                    </button>
                 </div>
                 <div class="page-actions admin-only admin-only-flex">
                     <div class="form-group" style="margin-bottom:0;">
@@ -1178,10 +1183,10 @@
     <script src="js/app.js?v=32.8"></script>
     <script src="js/leave-request.js?v=32.9"></script>
     <script src="js/late-arrival.js?v=32.7"></script>
-    <script src="js/table.js?v=32.7"></script>
-    <script src="js/dashboard.js?v=32.8"></script>
+    <script src="js/table.js?v=32.8"></script>
+    <script src="js/dashboard.js?v=32.9"></script>
     <script src="js/calendar.js?v=32.7"></script>
-    <script src="js/teachers.js?v=31.8"></script>
+    <script src="js/teachers.js?v=31.9"></script>
     <script src="js/settings.js?v=32.7"></script>
     <script>
         if ('serviceWorker' in navigator) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tla-cache-v190';
+const CACHE_NAME = 'tla-cache-v193';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -15,7 +15,7 @@ const ASSETS_TO_CACHE = [
     './js/settings.js',
     './js/crystal-dropdown.js',
     './manifest.json',
-    './icon-app.png',
+    './logo.png',
     'https://fonts.googleapis.com/icon?family=Material+Icons+Round',
     'https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Kanit:wght@300;400;500;600&display=swap',
     'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
