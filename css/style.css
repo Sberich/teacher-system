@@ -1043,6 +1043,44 @@ th.type-days {
     border-bottom: none;
 }
 
+.pending-requests-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background var(--transition), transform var(--transition), border-color var(--transition);
+}
+
+[data-theme="dark"] .pending-requests-badge {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(251, 191, 36, 0.4);
+}
+
+.pending-requests-badge:hover {
+    background: rgba(245, 158, 11, 0.24);
+    transform: translateY(-1px);
+}
+
+.pending-requests-badge.is-empty {
+    border-color: rgba(16, 185, 129, 0.35);
+    background: rgba(16, 185, 129, 0.1);
+    color: #059669;
+}
+
+[data-theme="dark"] .pending-requests-badge.is-empty {
+    color: #34d399;
+}
+
 /* --- Dashboard --- */
 .dashboard-page-header {
     max-width: 1200px;
