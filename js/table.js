@@ -179,6 +179,18 @@ const LeaveTable = (() => {
         });
     }
 
+    function showBadgeTooltip(badge) {
+        const text = badge.getAttribute('data-tooltip');
+        if (!text) return;
+        const tooltip = createTooltipElement();
+        tooltip.innerHTML = '<span style="color:#60a5fa;display:flex;align-items:center;"><span class="material-icons-round" style="font-size:16px;">fact_check</span></span><span style="color:#f8fafc;font-weight:500;">' + escapeHtml(text) + '</span>';
+        tooltip.style.display = 'flex';
+        positionCustomTooltip(badge);
+        tooltip.style.opacity = '1';
+        tooltip.style.visibility = 'visible';
+        tooltip.style.transform = 'translateY(0)';
+    }
+
     function updatePendingBadge() {
         const badge = document.getElementById('pending-requests-badge');
         const textEl = document.getElementById('pending-requests-badge-text');
@@ -190,7 +202,7 @@ const LeaveTable = (() => {
         }
 
         const reqs = (typeof DataManager.getLeaveRequests === 'function') ? DataManager.getLeaveRequests() : [];
-        const pendingCount = reqs.filter(r => r && r.status === 'pending').length;
+        const pendingCount = reqs.filter(r => r && String(r.status || '').trim().toLowerCase() === 'pending').length;
 
         if (pendingCount > 0) {
             textEl.textContent = `คำขอลารออนุมัติ: ${pendingCount} รายการ`;
@@ -203,8 +215,12 @@ const LeaveTable = (() => {
 
         if (!badge.dataset.bound) {
             badge.addEventListener('click', () => {
+                hideCustomTooltip();
                 if (typeof App.navigate === 'function') App.navigate('manage-requests');
             });
+            badge.addEventListener('mouseenter', () => showBadgeTooltip(badge));
+            badge.addEventListener('mouseleave', hideCustomTooltip);
+            badge.addEventListener('blur', hideCustomTooltip);
             badge.dataset.bound = 'true';
         }
     }
